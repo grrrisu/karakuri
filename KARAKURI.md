@@ -153,9 +153,49 @@ Karakuri.Designer.Actions.*          one Jido.Action per agent-facing function, 
 
 The catalog and the spec rules go into the system prompt rather than a `list_tools` tool: the agent needs them every time, and a lookup tool costs a round trip. Revisit when the catalog grows.
 
+**The agent names the input, our code binds it.** The spec declares the arg name (`"input": "invoice_text"`); `Designer.run/2` runs the dry run with `%{workflow.input => session.sample}`. Whatever the name, the value is always the user's sample.
+
+*Several inputs (post-PoC):* samples get ids in the session and appear in the prompt as `<sample id="s1" label="…">…</sample>`. The spec maps names to sample ids — `"inputs": [{"name": "invoice", "sample": "s1"}, …]` — so the agent references samples, never supplies them; `run/2` binds `%{name => session.samples[id]}`. The compiler checks every id exists and every sample is used once. The mapping doubles as the version's fixture.
+
 **What the agent never gets:** the sample as a parameter (it comes from the session — otherwise the agent can make a check pass by testing against easier input), saving or running a stored workflow, or any tool with side effects beyond the dry run.
 
 **Limits are ours, not Jido's.** `Designer` counts checks per session and answers `{ok: false, error: "check budget exhausted"}` after N (start with 5). Jido's iteration limit is a backstop, not the budget.
+
+### How a tool call works (jido_ai 2.4)
+
+```
+AgentTask   ask_stream(agent_pid, prompt, tool_context: %{session_id: id})
+              │  ask_stream/3 forwards all opts to ask/3; tool_context is merged into every tool's context
+              ▼
+Jido ReAct  LLM call — tools described from each Action's name, description, schema (Action.to_tool/0)
+              ▼
+model       tool_call  check_workflow  {"spec": "<workflow JSON>"}
+              ▼
+Jido        validates params against the Action's schema, runs it (timeout: tool_timeout_ms, default 15 s)
+              ▼
+Action      CheckWorkflow.run(%{spec: spec}, context)
+              └─► Designer.check_workflow(context.session_id, spec)   ← all our logic is here
+              ◄── {:ok, %{status: "failed", reason: …, steps: […]}}  ← JSON-shaped map
+              ▼
+Jido        encodes the map as JSON → tool message → next LLM turn
+            emits :tool_started / :tool_completed on our event stream
+```
+
+**The tools as `Jido.Action`s:**
+
+| Action | `name` | `schema` | `run/2` calls |
+| --- | --- | --- | --- |
+| `Designer.Actions.CheckWorkflow` | `check_workflow` | `spec` (JSON string) | `Designer.check_workflow(ctx.session_id, spec)` |
+| `Designer.Actions.SubmitWorkflow` | `submit_workflow` | `spec` (JSON string) | `Designer.submit_workflow(ctx.session_id, spec)` |
+| `Designer.Actions.ReportImpossible` | `report_impossible` | `reason`, `suggested_tools` | `Designer.report_impossible(ctx.session_id, …)` |
+
+Each Action is a few lines: unpack params and context, call `Designer`, return its map. The `description:` of each Action is what the model reads to decide when to call it — it is part of the prompt.
+
+**The session id travels as `tool_context`,** per request: `ask_stream(pid, prompt, tool_context: %{session_id: id})`. The model never sees it and can't change it. (`:state` in the context is reserved by jido_ai for an agent-state snapshot; don't use that key.)
+
+**Expected failures are `{:ok, …}`.** A failed check is a normal answer for the model, so the Action returns `{:ok, %{status: "failed" | "invalid" | "refused", …}}` — content we control; a passing check is `%{status: "passed", output: …, steps: […]}`. `{:error, …}` is for bugs (Registry gone, session not found); how jido_ai renders those to the model isn't documented. Same split as the executor's `:tool_result` vs `:tool_error`.
+
+**The mock agent calls the same Actions.** Instead of calling `Designer` directly, a scripted `call(:check_workflow, spec)` runs `CheckWorkflow.run(%{spec: spec}, %{session_id: id})`. Then the mock covers everything except the model and Jido's loop.
 
 ### Who calls whom
 
@@ -248,6 +288,8 @@ Impossible is a legitimate answer, not a failure.
 Validates in phases — shape, tool resolution, params, refs, output — and collects every error in a phase before stopping. Messages are prefixed `step "<name>": ` or `workflow: ` and list the valid alternatives when the set is closed (`unknown tool "regexp@1" (available: regex@1)`). These messages are what the model reads, so they're written for it.
 
 ## Settled
+
+- **Session ownership:** `Designer.Registry` is the single owner of a session. The agent's context holds only the `session_id`. Each tool call is one pipeline — get the session, work on it, write back only the fields it changed (appends as functions on the current value). No process keeps a working copy across tool calls: the agent process, the design task and the Registry all write to the same session, and the LiveView reads it while the agent works.
 
 - **Executor → web:** the executor `send`s to a pid; `Server` updates its store, *then* broadcasts on PubSub. Not telemetry (detaches silently, isn't for payloads). Not a direct send to a LiveView (pids change, tabs multiply, runs outlive sockets).
 - **Whole-spec generation**, not step-by-step: the dry-run trace gives the model the same information at one extra round trip.
