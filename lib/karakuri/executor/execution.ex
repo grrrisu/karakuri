@@ -1,6 +1,8 @@
 defmodule Karakuri.Executor.Execution do
   defstruct workflow: nil, status: :pending, steps: [], output: nil
 
+  @type t :: %__MODULE__{}
+
   defmodule Step do
     @type state :: :pending | :running | :completed | :failed
 

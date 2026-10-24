@@ -34,32 +34,41 @@ defmodule KarakuriWeb.WorkflowLive.Show do
   end
 
   def handle_event("start_workflow", %{"workflow_name" => workflow_name} = params, socket) do
-    input_key = socket.assigns.workflow.input || :input
-    input = Map.get(params, input_key |> Atom.to_string())
-    Server.start_workflow(workflow_name, %{input_key => input})
+    input_key = socket.assigns.workflow.input
 
     socket =
-      socket
-      |> flash_notfication(:workflow_started, workflow_name)
-      |> assign(workflow_name: workflow_name)
+      case Server.start_workflow(workflow_name, %{input_key => Map.get(params, input_key)}) do
+        :ok ->
+          flash_notification(socket, :workflow_started, workflow_name)
+
+        {:error, :busy} ->
+          put_flash(
+            socket,
+            :error,
+            "Another workflow is running. Start this one when it has finished."
+          )
+
+        {:error, :not_found} ->
+          put_flash(socket, :error, "Workflow #{workflow_name} doesn't exist.")
+      end
 
     {:noreply, socket}
   end
 
+  # Any run of the shown workflow, whoever started it.
   def handle_info(
-        {:notify, notification, workflow_name, _step},
-        %{assigns: %{workflow_name: workflow_name}} = socket
+        {:notify, notification, workflow_name, _payload},
+        %{assigns: %{workflow: %{name: workflow_name}}} = socket
       ) do
     socket =
       socket
       |> assign_workflow_and_its_lastest_execution(workflow_name)
-      |> flash_notfication(notification, workflow_name)
+      |> flash_notification(notification, workflow_name)
 
     {:noreply, socket}
   end
 
-  def handle_info({:notify, _notification, workflow_name, _step}, socket) do
-    dbg("Received notification from another workflow: #{workflow_name}")
+  def handle_info({:notify, _notification, _workflow_name, _payload}, socket) do
     {:noreply, socket}
   end
 
@@ -70,13 +79,27 @@ defmodule KarakuriWeb.WorkflowLive.Show do
     )
   end
 
-  defp flash_notfication(socket, notification, workflow_name) do
+  defp flash_notification(socket, notification, workflow_name) do
     case notification do
       :workflow_started -> put_flash(socket, :info, "Workflow #{workflow_name} started")
       :workflow_finished -> put_flash(socket, :info, "Workflow #{workflow_name} finished")
       :workflow_failed -> put_flash(socket, :error, "Workflow #{workflow_name} failed")
       _ -> socket
     end
+  end
+
+  def render(%{workflow: nil} = assigns) do
+    ~H"""
+    <Layouts.app flash={@flash}>
+      <div id="workflow-not-found" class="flex flex-col items-start gap-3">
+        <.main_title>Workflow not found</.main_title>
+        <p>There is no workflow with this name.</p>
+        <.link navigate={~p"/workflows"} class="link">
+          <.icon name="hero-arrow-left" class="size-4" /> All workflows
+        </.link>
+      </div>
+    </Layouts.app>
+    """
   end
 
   def render(assigns) do
@@ -94,7 +117,7 @@ defmodule KarakuriWeb.WorkflowLive.Show do
         </:workflow_input>
         <:workflow_output :let={result}>
           <label class="text-gray-500">Result:</label>
-          <span>{format_result(result)}</span>
+          <span id="workflow-result">{format_result(result)}</span>
         </:workflow_output>
       </.workflow_steps>
     </Layouts.app>
@@ -105,7 +128,7 @@ defmodule KarakuriWeb.WorkflowLive.Show do
   defp format_result(result), do: Jason.encode!(result)
 
   def input_form(assigns) do
-    key = (assigns.workflow.input || :input) |> Atom.to_string()
+    key = assigns.workflow.input
 
     assigns =
       assign(assigns,
@@ -128,7 +151,7 @@ defmodule KarakuriWeb.WorkflowLive.Show do
             tabindex="1"
           />
         </div>
-        <.button tabindex="2  ">
+        <.button tabindex="2">
           <.icon name="hero-play" class="size-4" /> Start
         </.button>
       </div>

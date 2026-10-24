@@ -82,4 +82,12 @@ config :phoenix, :json_library, Jason
 
 # Import environment specific config. This must remain at the bottom
 # of this file so it overrides the configuration defined above.
+# Model aliases for Jido.AI, resolved at runtime. The designer agent uses
+# :capable; dev maps it to a cheaper model (see dev.exs).
+config :jido_ai,
+  model_aliases: %{
+    fast: "anthropic:claude-haiku-5-5",
+    capable: "anthropic:claude-sonnet-5-5"
+  }
+
 import_config "#{config_env()}.exs"

@@ -3,6 +3,7 @@ defmodule Karakuri.Toolbox do
     [
       %{
         key: "regex@1",
+        module: Karakuri.Executor.Tool.Regex,
         description: "Regular expression tool, uses a pattern to match text",
         input: [
           pattern: [
@@ -20,7 +21,7 @@ defmodule Karakuri.Toolbox do
         example: %{
           name: "find_total",
           tool: "regex@1",
-          input: %{text: "{args.text}", pattern: "Total:\\s*([0-9.,]+)"}
+          input: %{text: ["args", "text"], pattern: "Total:\\s*([0-9.,]+)"}
         }
       },
       %{
@@ -180,4 +181,13 @@ defmodule Karakuri.Toolbox do
       }
     }
   end
+
+  def fetch_tool(key) do
+    case Enum.find(catalog(), &(&1.key == key)) do
+      nil -> :error
+      entry -> {:ok, entry}
+    end
+  end
+
+  def tool_keys, do: Enum.map(catalog(), & &1.key)
 end

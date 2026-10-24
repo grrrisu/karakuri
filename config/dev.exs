@@ -91,4 +91,15 @@ config :phoenix_live_view,
 # Disable swoosh api client as it is only required for production adapters.
 config :swoosh, :api_client, false
 
-config :karakuri, designer_agent_module: Karakuri.Designer.Agent.MockAgent
+# config :karakuri, designer_agent_module: Karakuri.Designer.Agent.MockAgent
+
+# How long the mock agent takes to answer, so the UI shows a running session.
+config :karakuri, :mock_agent_delay, 1_000
+
+# Haiku for :capable while developing: cheaper and faster. The map replaces
+# the one in config.exs, so it lists every alias.
+config :jido_ai,
+  model_aliases: %{
+    fast: "anthropic:claude-haiku-5-5",
+    capable: "anthropic:claude-haiku-5-5"
+  }

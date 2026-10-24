@@ -25,6 +25,10 @@ defmodule KarakuriWeb.WorkflowLive.Index do
       <.reset_button />
       <.main_title>Workflows</.main_title>
 
+      <.link id="new-design-link" navigate={~p"/designer"} class="btn btn-primary btn-sm mb-4">
+        <.icon name="hero-sparkles" class="size-4" /> Design a workflow
+      </.link>
+
       <div :for={workflow <- @workflows} key={workflow}>
         <.link navigate={~p"/workflows/#{workflow}"}>
           <p><.icon name="hero-square-3-stack-3d" class="size-4" /> {workflow}</p>

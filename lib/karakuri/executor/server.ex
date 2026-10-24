@@ -6,7 +6,7 @@ defmodule Karakuri.Executor.Server do
   alias Karakuri.Executor
 
   def start_link(opts) do
-    GenServer.start_link(__MODULE__, :ok, name: opts[:name] || __MODULE__)
+    GenServer.start_link(__MODULE__, :ok, name: Keyword.get(opts, :name, __MODULE__))
   end
 
   def reset() do
@@ -17,16 +17,22 @@ defmodule Karakuri.Executor.Server do
     GenServer.call(__MODULE__, :get_workflow_names)
   end
 
-  def get_workflow(name) do
-    GenServer.call(__MODULE__, {:get_workflow, name})
+  def get_workflow(server \\ __MODULE__, name) do
+    GenServer.call(server, {:get_workflow, name})
   end
 
+  @doc "Starts a run of the named workflow; one run at a time."
   def start_workflow(name, input) do
-    GenServer.cast(__MODULE__, {:start_workflow, name, input})
+    GenServer.call(__MODULE__, {:start_workflow, name, input})
   end
 
   def put_workflow(workflow) do
     GenServer.call(__MODULE__, {:put_workflow, workflow})
+  end
+
+  @doc "Stores `workflow` unless a workflow with its name exists; never overwrites."
+  def add_workflow(server \\ __MODULE__, workflow) do
+    GenServer.call(server, {:add_workflow, workflow})
   end
 
   def get_last_execution(workflow_name) do
@@ -61,30 +67,34 @@ defmodule Karakuri.Executor.Server do
     {:noreply, Map.merge(state, set_examples())}
   end
 
-  def handle_cast({:start_workflow, name, input}, %{execution_ref: nil} = state) do
-    workflow = Map.get(state.workflows, name)
-    pid = self()
-
-    task =
-      Task.Supervisor.async_nolink(Karakuri.Executor.TaskSupervisor, fn ->
-        Executor.execute(workflow, input, pid)
-      end)
-
-    execution = %Execution{workflow: workflow.name, status: :in_progress, steps: []}
-
-    {:noreply,
-     %{
-       state
-       | execution_ref: task.ref,
-         execution_workflow: workflow.name,
-         executions: Map.put(state.executions, workflow.name, execution)
-     }}
+  def handle_call({:start_workflow, _name, _input}, _from, %{execution_ref: ref} = state)
+      when not is_nil(ref) do
+    {:reply, {:error, :busy}, state}
   end
 
-  def handle_cast({:start_workflow, name, _input}, %{execution_ref: _ref} = state) do
-    # TODO handle case when a workflow is already running
-    dbg("Workflow #{name} is already running.")
-    {:noreply, state}
+  def handle_call({:start_workflow, name, input}, _from, state) do
+    case Map.fetch(state.workflows, name) do
+      {:ok, workflow} ->
+        pid = self()
+
+        task =
+          Task.Supervisor.async_nolink(Karakuri.Executor.TaskSupervisor, fn ->
+            Executor.execute(workflow, input, pid)
+          end)
+
+        execution = %Execution{workflow: workflow.name, status: :in_progress, steps: []}
+
+        {:reply, :ok,
+         %{
+           state
+           | execution_ref: task.ref,
+             execution_workflow: workflow.name,
+             executions: Map.put(state.executions, workflow.name, execution)
+         }}
+
+      :error ->
+        {:reply, {:error, :not_found}, state}
+    end
   end
 
   def handle_call(:get_workflow_names, _from, state) do
@@ -97,6 +107,14 @@ defmodule Karakuri.Executor.Server do
 
   def handle_call({:put_workflow, workflow}, _from, state) do
     {:reply, :ok, %{state | workflows: Map.put(state.workflows, workflow.name, workflow)}}
+  end
+
+  def handle_call({:add_workflow, workflow}, _from, state) do
+    if Map.has_key?(state.workflows, workflow.name) do
+      {:reply, {:error, :already_exists}, state}
+    else
+      {:reply, :ok, %{state | workflows: Map.put(state.workflows, workflow.name, workflow)}}
+    end
   end
 
   def handle_call({:get_last_execution, workflow_name}, _from, state) do
@@ -143,13 +161,11 @@ defmodule Karakuri.Executor.Server do
   end
 
   def handle_info({ref, execution}, %{execution_ref: ref} = state) do
-    # dbg("Received execution result for execution_ref: #{inspect(ref)}: #{inspect(execution)}")
     state = %{state | executions: Map.put(state.executions, execution.workflow, execution)}
     {:noreply, %{state | execution_ref: nil, execution_workflow: nil}}
   end
 
   def handle_info(_msg, state) do
-    # dbg(msg)
     {:noreply, state}
   end
 

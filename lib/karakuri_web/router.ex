@@ -24,6 +24,8 @@ defmodule KarakuriWeb.Router do
     live "/", HomeLive, :index
     live "/workflows", WorkflowLive.Index
     live "/workflows/:workflow", WorkflowLive.Show
+    live "/designer", DesignerLive.New
+    live "/designer/:session_id", DesignerLive.Show
   end
 
   # Inbound callbacks for the executor's callback@1 tool
