@@ -30,10 +30,11 @@ defmodule Karakuri.Designer.RunTest do
 
   test "an invalid spec returns the compiler errors" do
     spec = put_in(spec()["steps"], [%{hd(spec()["steps"]) | "tool" => "regexp@1"}])
+    available = Enum.join(Karakuri.Toolbox.tool_keys(), ", ")
 
     assert Designer.run(spec, "The answer is 42") ==
              {:error,
-              {:invalid, [~s|step "number": unknown tool "regexp@1" (available: regex@1)|]}}
+              {:invalid, [~s|step "number": unknown tool "regexp@1" (available: #{available})|]}}
   end
 
   test "a spec that fails on the sample returns the failed execution" do

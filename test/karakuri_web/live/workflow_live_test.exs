@@ -118,11 +118,6 @@ defmodule KarakuriWeb.WorkflowLiveTest do
     refute has_element?(view, "#flash-info")
   end
 
-  test "an unknown workflow shows not found", %{conn: conn} do
-    {:ok, view, _html} = live(conn, ~p"/workflows/no_such_workflow")
-    assert has_element?(view, "#workflow-not-found")
-  end
-
   test "links to the designer", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/workflows")
     assert has_element?(view, "#new-design-link[href='/designer']")

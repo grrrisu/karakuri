@@ -4,6 +4,7 @@ defmodule Karakuri.CompilerTest do
   alias Karakuri.Compiler
   alias Karakuri.Executor.Workflow
   alias Karakuri.Executor.Tool.Regex, as: RegexTool
+  alias Karakuri.Toolbox
 
   @example ~S"""
   {
@@ -178,8 +179,10 @@ defmodule Karakuri.CompilerTest do
     test "unknown tool" do
       steps = [step("a"), Map.put(step("b"), "tool", "regexp@1")]
 
+      available = Enum.join(Toolbox.tool_keys(), ", ")
+
       assert errors(spec(%{"steps" => steps})) == [
-               ~s|step "b": unknown tool "regexp@1" (available: regex@1)|
+               ~s|step "b": unknown tool "regexp@1" (available: #{available})|
              ]
     end
   end

@@ -39,7 +39,7 @@ defmodule Karakuri.Executor.Tool.AttenuationTest do
         workflow = apply(Workflow, unquote(example), [])
         request = ~s({"device": "ipd-#{System.unique_integer([:positive])}", "port": "2"})
 
-        execution = Executor.execute(workflow, %{request: request})
+        execution = Executor.execute(workflow, %{"request" => request})
 
         assert execution.status == :completed
         assert Enum.map(execution.steps, & &1.name) == ["device", "port", "measure"]

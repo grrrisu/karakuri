@@ -81,4 +81,16 @@ defmodule Karakuri.Executor.ServerTest do
 
     assert {:error, :busy} = Server.start_workflow("extract_number", %{"text" => "42"})
   end
+
+  # The UI posts the input under the workflow's input name, a string.
+  test "every seeded workflow reads its input under its string input name" do
+    for name <- Server.get_workflow_names() do
+      workflow = Server.get_workflow(name)
+      assert is_binary(workflow.input), "#{name}: input #{inspect(workflow.input)}"
+
+      for step <- workflow.steps, {:args, arg} <- Map.values(step.input) do
+        assert arg == workflow.input, "#{name}/#{step.name}: reads args #{inspect(arg)}"
+      end
+    end
+  end
 end

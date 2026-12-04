@@ -48,12 +48,12 @@ defmodule Karakuri.Executor.Workflow do
       %Step{
         name: "device",
         tool: Karakuri.Executor.Tool.Json,
-        input: %{json: {:args, :request}, paths: "device"}
+        input: %{json: {:args, "request"}, paths: "device"}
       },
       %Step{
         name: "port",
         tool: Karakuri.Executor.Tool.Json,
-        input: %{json: {:args, :request}, paths: "port"}
+        input: %{json: {:args, "request"}, paths: "port"}
       },
       %Step{
         name: "request_body",
@@ -114,7 +114,7 @@ defmodule Karakuri.Executor.Workflow do
 
     %__MODULE__{
       name: "oma_attenuation",
-      input: :request,
+      input: "request",
       output: {:ref, "levels", :values},
       steps: steps
     }
@@ -139,18 +139,18 @@ defmodule Karakuri.Executor.Workflow do
   defp example_oma_attenuation_with(name, tool) do
     %__MODULE__{
       name: name,
-      input: :request,
+      input: "request",
       output: {:ref, "measure", :status_messages},
       steps: [
         %Step{
           name: "device",
           tool: Karakuri.Executor.Tool.Json,
-          input: %{json: {:args, :request}, paths: "device"}
+          input: %{json: {:args, "request"}, paths: "device"}
         },
         %Step{
           name: "port",
           tool: Karakuri.Executor.Tool.Json,
-          input: %{json: {:args, :request}, paths: "port"}
+          input: %{json: {:args, "request"}, paths: "port"}
         },
         %Step{
           name: "measure",
