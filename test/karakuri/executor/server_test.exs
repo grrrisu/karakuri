@@ -11,7 +11,7 @@ defmodule Karakuri.Executor.ServerTest do
 
   test "runs the three-step extract number workflow" do
     text = "I sat at my desk, stared into the garden and thought \"42 will do\" I typed it out."
-    assert :ok = Server.start_workflow("extract_number", %{text: text})
+    assert :ok = Server.start_workflow("extract_number", %{"text" => text})
 
     assert_receive {:notify, :step_finished, "extract_number",
                     %{name: "number", status: :completed}}
@@ -26,7 +26,7 @@ defmodule Karakuri.Executor.ServerTest do
 
   test "receive execution notifications" do
     text = "I sat at my desk, stared into the garden and thought \"42 will do\" I typed it out."
-    assert :ok = Server.start_workflow("extract_number", %{text: text})
+    assert :ok = Server.start_workflow("extract_number", %{"text" => text})
 
     assert_receive {:notify, :step_started, "extract_number",
                     %{name: "sentence", status: :in_progress}}

@@ -11,7 +11,7 @@ defmodule Karakuri.Executor.ExecutorTest do
     step = %WorkflowStep{
       name: "one",
       tool: RegexTool,
-      input: %{text: {:args, :text}, pattern: ~r/\d+/}
+      input: %{text: {:args, "text"}, pattern: "\\d+"}
     }
 
     workflow = %Workflow{name: "test", steps: [step], output: {:ref, "one", :match}}
@@ -21,15 +21,15 @@ defmodule Karakuri.Executor.ExecutorTest do
   describe "extract_input/3" do
     test "extract input with literal value" do
       input = %{text: "literal", var: "a_value"}
-      args = %{text: "The answer is 42"}
+      args = %{"text" => "The answer is 42"}
 
       assert {:ok, %{text: "literal", var: "a_value"}} ==
                Executor.extract_input(input, [], args)
     end
 
     test "extract input from args" do
-      input = %{text: {:args, :text}, var: "a_value"}
-      args = %{text: "The answer is 42"}
+      input = %{text: {:args, "text"}, var: "a_value"}
+      args = %{"text" => "The answer is 42"}
 
       assert {:ok,
               %{
@@ -40,7 +40,7 @@ defmodule Karakuri.Executor.ExecutorTest do
 
     test "extract input from previous step" do
       input = %{text: {:ref, "step1", :match}, var: "a_value"}
-      args = %{text: "The answer is 42"}
+      args = %{"text" => "The answer is 42"}
       steps = [%ExecutionStep{name: "step1", output: %{match: "42"}}]
 
       assert {:ok, %{text: "42", var: "a_value"}} ==
@@ -49,7 +49,7 @@ defmodule Karakuri.Executor.ExecutorTest do
 
     test "extract input returns a failed step when the referenced step is not found" do
       input = %{text: {:ref, "nonexistent_step", :match}, var: "a_value"}
-      args = %{text: "The answer is 42"}
+      args = %{"text" => "The answer is 42"}
 
       assert {:error,
               {:input_error, "** (KeyError) Bad reference: Step nonexistent_step not found"}} ==
@@ -63,7 +63,7 @@ defmodule Karakuri.Executor.ExecutorTest do
 
   describe "execute/2" do
     test "execute workflow", %{workflow: workflow} do
-      execution = Executor.execute(workflow, %{text: "The answer is 42"})
+      execution = Executor.execute(workflow, %{"text" => "The answer is 42"})
       assert execution.status == :completed
       last_step = List.last(execution.steps)
       assert execution.output == "42"
@@ -72,7 +72,7 @@ defmodule Karakuri.Executor.ExecutorTest do
     end
 
     test "execute workflow with no match", %{workflow: workflow} do
-      execution = Executor.execute(workflow, %{text: "No numbers here"})
+      execution = Executor.execute(workflow, %{"text" => "No numbers here"})
       assert execution.status == :failed
       last_step = List.last(execution.steps)
       assert execution.output == nil
@@ -81,7 +81,7 @@ defmodule Karakuri.Executor.ExecutorTest do
     end
 
     test "fails executing workflow", %{workflow: workflow} do
-      execution = Executor.execute(workflow, %{text: nil})
+      execution = Executor.execute(workflow, %{"text" => nil})
       assert execution.status == :failed
       last_step = List.last(execution.steps)
       assert execution.output == nil
@@ -96,7 +96,7 @@ defmodule Karakuri.Executor.ExecutorTest do
           %WorkflowStep{
             name: "one",
             tool: RegexTool,
-            input: %{text: {:ref, "unknown", :match}, pattern: ~r/\d+/}
+            input: %{text: {:ref, "unknown", :match}, pattern: "\\d+"}
           }
         ]
       }
@@ -120,21 +120,21 @@ defmodule Karakuri.Executor.ExecutorTest do
         name: "sentence",
         order: 0,
         tool: RegexTool,
-        input: %{text: {:args, :text}, pattern: ~r/I sat at my desk[^.]+./}
+        input: %{text: {:args, "text"}, pattern: "I sat at my desk[^.]+."}
       }
 
       step2 = %WorkflowStep{
         name: "quote",
         order: 1,
         tool: RegexTool,
-        input: %{text: {:ref, "sentence", :match}, pattern: ~r/\"(.+?)\"/}
+        input: %{text: {:ref, "sentence", :match}, pattern: "\"(.+?)\""}
       }
 
       step3 = %WorkflowStep{
         name: "number",
         order: 2,
         tool: RegexTool,
-        input: %{text: {:ref, "quote", :match}, pattern: ~r/\d+/}
+        input: %{text: {:ref, "quote", :match}, pattern: "\\d+"}
       }
 
       workflow = %Workflow{
@@ -143,7 +143,7 @@ defmodule Karakuri.Executor.ExecutorTest do
         output: {:ref, "number", :match}
       }
 
-      execution = Executor.execute(workflow, %{text: text})
+      execution = Executor.execute(workflow, %{"text" => text})
 
       step_1 = Enum.at(execution.steps, 0)
 
@@ -165,7 +165,7 @@ defmodule Karakuri.Executor.ExecutorTest do
     end
 
     test "receive notifications", %{workflow: workflow} do
-      Executor.execute(workflow, %{text: "The answer is 42"})
+      Executor.execute(workflow, %{"text" => "The answer is 42"})
       assert_received {:notify, :step_started, "test", %ExecutionStep{}}
       assert_received {:notify, :step_finished, "test", %ExecutionStep{}}
       assert_received {:notify, :workflow_finished, "test", "42"}

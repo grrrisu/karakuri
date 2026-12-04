@@ -37,7 +37,7 @@ Last reviewed against `designer-workflow-2` @ `8a545fe` on 2026-10-24. Concept l
 
 **6. `Karakuri.Executor.Server` and the no-Phoenix rule.** The rename (`80758c2`) puts a module that uses `Phoenix.PubSub` inside `Karakuri.Executor`, the namespace the rule says must not touch Phoenix. Either narrow the rule to the interpreter and its data (docs now say this), or move the Server back out (`Karakuri.Runner`?). Matters once the boundary check exists: "nothing under `Karakuri.Executor` references Phoenix" is a one-line xref check; "nothing except `Server`" needs an exception list.
 
-**8. Where does the compiler live?** `0de1572` moved it to `Karakuri.Designer.Compiler`. The concept had it on the executor side ("owned by the executor, the designer calls it"), because anything that turns a JSON spec into a `%Workflow{}` at run time — loading saved specs once they're persisted, importing one, an MCP client submitting one — would otherwise depend on the designer namespace. If saved workflows will always be stored as compiled structs and only the designer ever compiles, the move is fine. Which is it?
+**8. ~~Where does the compiler live?~~** — decided 2026-12-04: on the executor side, as `Karakuri.Compiler`, because the executor knows how it works; `Karakuri.Designer.Compiler` is deleted. `0de1572` moved it to `Karakuri.Designer.Compiler`. The concept had it on the executor side ("owned by the executor, the designer calls it"), because anything that turns a JSON spec into a `%Workflow{}` at run time — loading saved specs once they're persisted, importing one, an MCP client submitting one — would otherwise depend on the designer namespace. If saved workflows will always be stored as compiled structs and only the designer ever compiles, the move is fine. Which is it?
 
 **7. Mock agent: how to simulate tool calls.** Proposal in KARAKURI.md › The mock agent: a scripted agent whose tool calls really call `Designer` functions, emitting events around them through a lazy stream. Can be built before the spike; the spike only replaces the guessed event `data` shapes.
 
@@ -46,10 +46,10 @@ Last reviewed against `designer-workflow-2` @ `8a545fe` on 2026-10-24. Concept l
 ## Next — in order
 
 1. **Get `mix test` green** — fix `designer_test.exs` (D1). Needs Postgres running.
-2. **Make stub, prompt and catalog example use the list ref form** (D4, D5). The prompt still documents `"{args.text}"`.
-3. **Regex takes string patterns**, drop `named_captures` (E3, E4). Seeded workflow uses strings.
+2. **Make stub, prompt and catalog example use the list ref form** (D4, D5). — catalog example done 2026-12-04; the prompt is still separate (item 4). The prompt still documents `"{args.text}"`.
+3. ~~**Regex takes string patterns**~~ — done 2026-12-04. **Regex takes string patterns**, drop `named_captures` (E3, E4). Seeded workflow uses strings.
 4. **`Toolbox.catalog/0` is the only tool list** — append it to the prompt at runtime, drop the hand-written block (D5).
-5. **Compiler**, minimal: shape → tool resolution → params → refs → output. Returns `{:ok, %Workflow{}} | {:error, [String.t()]}`. One test per error message.
+5. ~~**Compiler**~~ — done 2026-12-04: `Karakuri.Compiler`, tests in `compiler_test.exs` and `compiler_executor_test.exs`. **Compiler**, minimal: shape → tool resolution → params → refs → output. Returns `{:ok, %Workflow{}} | {:error, [String.t()]}`. One test per error message.
 6. **`Designer.run/2`** — compile + dry run. Offline tests with fixture specs: one valid, one invalid, one that fails on the sample. Delete the trampoline (D2, D3 go away with it).
 7. **Spike: Jido** (1a, 1c, 1d). Prerequisites: a model + provider key (direct `provider:model` string is simplest; `:capable` alias isn't configured), dev switched off the mock, a minimal option-B prompt (draft → `check_workflow` with JSON string → revise → reply with final spec), and the Action logging its whole `context` before matching on it. Record: where `session_id` lands in `context`; whether the model calls the tool and with what params; `data` of `:llm_completed` / `:tool_completed`; how an `{:error, _}` from an Action reaches the model (return one on purpose); turns used vs `max_iterations` (10). Keep it cheap: small model, `max_iterations` ~4, one-step requirement.
 8. **`Designer.Registry`** (sessions, own `Task.Supervisor`, monitor, `"design:<id>"` broadcasts) + **agent-facing `Designer` functions** + `Designer.Report` — `check` / `submit` / `report_impossible`, JSON-shaped results with truncated step outputs, check budget. Testable without Jido or a model.
@@ -146,8 +146,8 @@ Done: `Actions.CheckWorkflow` (one line, string spec, `tool_context` session id)
 
 - **E1. An input error overwrites the previous step's record.** On a ref failure the executor sends `:step_finished` without a `:step_started`. `Server` handles `:step_finished` with `List.replace_at(steps, -1, step)`, so the failed step replaces the last *completed* one in the store — or vanishes, if it's the first step. (`executor.ex:57–71`, `server.ex:110–116`)
 - **E2. `:workflow_finished` is sent for failed runs too** (`executor.ex:21`), so the UI flashes "finished". `:workflow_failed` is only broadcast when the task crashes (`server.ex:126`), never for a step failure. Carry the status in the payload.
-- **E3. Regex tool expects a compiled regex** — see decision 2.
-- **E4. `named_captures: true`** returns string-keyed fields whose names depend on the pattern. That breaks the "stable output shape" rule and isn't in the catalog. Remove for the PoC. Also: KARAKURI.md used to say multiple groups return the whole match; the code returns an error, which is the better behaviour.
+- ~~**E3.**~~ fixed 2026-12-04: the tool compiles a string pattern; an invalid one is a `{:tool_result, "invalid pattern: …"}`. **E3. Regex tool expects a compiled regex** — see decision 2.
+- ~~**E4.**~~ fixed 2026-12-04: the clause is removed. **E4. `named_captures: true`** returns string-keyed fields whose names depend on the pattern. That breaks the "stable output shape" rule and isn't in the catalog. Remove for the PoC. Also: KARAKURI.md used to say multiple groups return the whole match; the code returns an error, which is the better behaviour.
 - **E5. `executor_test.exs:54` asserts on `Exception.format/2` output**, against the project's own rule. Assert on the `:input_error` tag.
 - **E6. Cosmetic:** dead `{key, value}` line (`executor.ex:34`); `Execution.Step` typespec says `:running`, code uses `:in_progress`.
 

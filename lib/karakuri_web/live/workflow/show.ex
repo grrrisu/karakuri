@@ -34,9 +34,8 @@ defmodule KarakuriWeb.WorkflowLive.Show do
   end
 
   def handle_event("start_workflow", %{"workflow_name" => workflow_name} = params, socket) do
-    input_key = socket.assigns.workflow.input || :input
-    input = Map.get(params, input_key |> Atom.to_string())
-    Server.start_workflow(workflow_name, %{input_key => input})
+    input_key = socket.assigns.workflow.input
+    Server.start_workflow(workflow_name, %{input_key => Map.get(params, input_key)})
 
     socket =
       socket
@@ -105,7 +104,7 @@ defmodule KarakuriWeb.WorkflowLive.Show do
   defp format_result(result), do: Jason.encode!(result)
 
   def input_form(assigns) do
-    key = (assigns.workflow.input || :input) |> Atom.to_string()
+    key = assigns.workflow.input
 
     assigns =
       assign(assigns,

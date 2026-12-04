@@ -3,32 +3,27 @@ defmodule Karakuri.Executor.Tool.RegexTest do
   alias Karakuri.Executor.Tool.Regex
 
   test "regex tool matches a pattern in text" do
-    input = %{text: "The answer is 42", pattern: ~r/\d+/}
+    input = %{text: "The answer is 42", pattern: "\\d+"}
     assert Regex.execute(input) == {:ok, %{match: "42"}}
   end
 
   test "regex tool returns capture" do
-    input = %{text: "The answer is 42", pattern: ~r/The answer is (\d+)/}
+    input = %{text: "The answer is 42", pattern: "The answer is (\\d+)"}
     assert Regex.execute(input) == {:ok, %{match: "42"}}
   end
 
   test "regex tool returns no match when pattern is not found" do
-    input = %{text: "No numbers here", pattern: ~r/\d+/}
+    input = %{text: "No numbers here", pattern: "\\d+"}
     assert Regex.execute(input) == {:error, "no match"}
   end
 
   test "regex tool returns error with multiple captures" do
-    input = %{text: "The answer is 42", pattern: ~r/The (.+) is (\d+)/}
+    input = %{text: "The answer is 42", pattern: "The (.+) is (\\d+)"}
     assert {:error, _} = Regex.execute(input)
   end
 
-  test "regex tool returns named captures" do
-    input = %{
-      text: "The answer is 42",
-      pattern: ~r/The answer is (?<number>\d+)/,
-      named_captures: true
-    }
-
-    assert Regex.execute(input) == {:ok, %{"number" => "42"}}
+  test "regex tool returns error for an invalid pattern" do
+    input = %{text: "The answer is 42", pattern: "(\\d+"}
+    assert {:error, "invalid pattern" <> _} = Regex.execute(input)
   end
 end

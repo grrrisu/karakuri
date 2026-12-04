@@ -1,10 +1,9 @@
 defmodule Karakuri.Designer do
   alias Karakuri.Designer.Registry
   alias Karakuri.Designer.Session
-  alias Karakuri.Designer.Compiler
 
+  alias Karakuri.Compiler
   alias Karakuri.Executor
-  alias Karakuri.Executor.Workflow
   alias Karakuri.Executor.Execution
 
   @max_attempts 3
@@ -35,8 +34,13 @@ defmodule Karakuri.Designer do
 
   # Compile the session into a workflow
   defp compile(%Session{status: :running} = session) do
-    {:ok, _} = Compiler.compile(session.spec)
-    %Session{session | status: :compiled, workflow: %Workflow{name: "the_answer_to_life"}}
+    case Compiler.compile(session.spec) do
+      {:ok, workflow} ->
+        %Session{session | status: :compiled, workflow: workflow}
+
+      {:error, messages} ->
+        %Session{session | status: :failed, reason: Enum.join(messages, "\n")}
+    end
   end
 
   defp compile(%Session{status: :failed} = session), do: session

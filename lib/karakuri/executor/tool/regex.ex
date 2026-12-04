@@ -1,27 +1,19 @@
 defmodule Karakuri.Executor.Tool.Regex do
   @behaviour Karakuri.Executor.Tool
 
-  def execute(%{pattern: pattern, text: text, named_captures: true}) do
-    case Regex.named_captures(pattern, text) do
-      nil -> {:error, "no match"}
-      match -> {:ok, match}
+  def execute(%{pattern: pattern, text: text}) do
+    case Regex.compile(pattern) do
+      {:ok, regex} -> run(regex, text)
+      {:error, {reason, position}} -> {:error, "invalid pattern: #{reason} at #{position}"}
     end
   end
 
-  def execute(%{pattern: pattern, text: text}) do
-    case Regex.run(pattern, text) do
-      nil ->
-        {:error, "no match"}
-
-      [_all, capture] ->
-        {:ok, %{match: capture}}
-
-      [match] ->
-        {:ok, %{match: match}}
-
-      _ ->
-        {:error,
-         "unsupported match format, expected a single capture or if you want to use named captures, set named_captures: true"}
+  defp run(regex, text) do
+    case Regex.run(regex, text) do
+      nil -> {:error, "no match"}
+      [_all, capture] -> {:ok, %{match: capture}}
+      [match] -> {:ok, %{match: match}}
+      _ -> {:error, "pattern has more than one capture group"}
     end
   end
 end
