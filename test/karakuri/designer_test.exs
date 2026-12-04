@@ -265,6 +265,18 @@ defmodule Karakuri.DesignerTest do
       assert session(registry).saved_as == nil
     end
 
+    test "an invalid model name is refused", %{registry: registry, server: server} do
+      complete(registry)
+
+      {:ok, _session} =
+        Registry.get_and_update(registry, @session_id, &put_in(&1.workflow.name, "Find Number"))
+
+      assert {:error, :invalid_name} = Designer.save_workflow(@session_id, nil, registry, server)
+
+      assert {:ok, "find_number"} =
+               Designer.save_workflow(@session_id, "find_number", registry, server)
+    end
+
     test "only a completed session can be saved", %{registry: registry, server: server} do
       assert {:error, :not_completed} = Designer.save_workflow(@session_id, nil, registry, server)
     end
@@ -293,6 +305,25 @@ defmodule Karakuri.DesignerTest do
 
       assert execution.status == :completed
       assert execution.output == "1234"
+    end
+  end
+
+  test "valid_name?/1" do
+    for name <- ["find_number", "a", "total2", "a_b_c", String.duplicate("a", 64)] do
+      assert Designer.valid_name?(name), name
+    end
+
+    for name <- [
+          "Find Number",
+          "find-number",
+          "1st",
+          "_x",
+          "",
+          String.duplicate("a", 65),
+          nil,
+          :x
+        ] do
+      refute Designer.valid_name?(name), inspect(name)
     end
   end
 

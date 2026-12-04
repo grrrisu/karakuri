@@ -20,15 +20,15 @@ Independence from the designer is not the same as "no external calls." A tool ma
 | `Karakuri.Executor.Tool.*` | The tools. Today only `Tool.Regex`. |
 | `Karakuri.Toolbox` | The catalog: tool key, description, params, output fields, example. |
 | `Karakuri.Compiler` | Spec JSON (string or decoded map) → `%Workflow{}`. Executor side: anything that loads a spec uses it, not only the designer. Validates in phases (shape, tools, params, refs, output) and returns `{:error, [String.t()]}` with every error of the failing phase, written for the model. |
-| `Karakuri.Designer` | Design-time context, not part of the executor. `run/2` compiles a spec and dry-runs it on the sample; its agent-facing functions are exposed to the Jido agent as tools. Only dry runs — never saves or runs a stored workflow. |
-| `Karakuri.Executor.Server` | In-memory workflow store + run orchestration. Broadcasts on `"execution_event"`. Knows nothing about the designer — design sessions live in `Karakuri.Designer.Registry`. |
-| `KarakuriWeb.WorkflowLive.*` | Index and Show, plus shared components. |
+| `Karakuri.Designer` | Design-time context, not part of the executor. `run/2` compiles a spec and dry-runs it on the sample; its agent-facing functions are exposed to the Jido agent as tools. It never runs a stored workflow; `save_workflow` hands an accepted one to `Executor.Server.add_workflow/2`. |
+| `Karakuri.Executor.Server` | In-memory workflow store + run orchestration. Broadcasts on `"execution_event"`. `add_workflow/2` stores a workflow only under a free name (`{:error, :already_exists}` otherwise, never overwrites); `put_workflow/1` is for the seeded example. Takes `name: nil` for per-test servers. Knows nothing about the designer — design sessions live in `Karakuri.Designer.Registry`. |
+| `KarakuriWeb.WorkflowLive.*` | Index and Show (run a stored workflow), plus shared components (`workflow_steps`, `output_fields`). `KarakuriWeb.DesignerLive.*` is the designer's UI and reuses `workflow_steps` to show a dry run. |
 
 Definition vs record: `%Workflow.Step{}` says what *should* happen, `%Execution.Step{}` records what *did*. They share `name`, and that is how the UI zips them together.
 
 ## How a run works
 
-1. `Server.start_workflow/2` (currently a cast) starts `Executor.execute/3` under `Karakuri.Executor.TaskSupervisor` with `async_nolink`, passing the server's pid. One run at a time.
+1. `Server.start_workflow/2` (a call: `:ok | {:error, :busy | :not_found}`) starts `Executor.execute/3` under `Karakuri.Executor.TaskSupervisor` with `async_nolink`, passing the server's pid. One run at a time.
 2. `Executor.execute/3` folds over `workflow.steps` with `Enum.reduce_while`, halting on the first failure.
 3. Per step: resolve input, notify `:step_started`, call the tool, notify `:step_finished`.
 4. After the fold: notify `:workflow_finished` with the output (`nil` if the run failed).
@@ -72,7 +72,7 @@ Failures are tagged tuples on `%Execution.Step{error: ...}`:
 
 ## Adding a tool
 
-Implement `Karakuri.Executor.Tool` and add an entry to `Karakuri.Toolbox.catalog/0` — the catalog is the only place a tool is described; the designer prompt is generated from it.
+Implement `Karakuri.Executor.Tool` and add an entry to `Karakuri.Toolbox.catalog/0` — the catalog is where a tool is described, and the compiler validates specs against it. The designer prompt is meant to be generated from it (TODO, Next 1); until then, also update the "Step tools" block in `Karakuri.Designer.Agent`'s prompt, or the model won't know the tool.
 
 ```elixir
 defmodule Karakuri.Executor.Tool.Example do
@@ -114,7 +114,7 @@ Same contract, plus: a timeout and retry-on-transient inside the tool; a stable 
 
 **No `Phoenix.*`, `KarakuriWeb`, `Jido` or designer modules in the executor** — meaning the interpreter and its data (`Karakuri.Executor`, `Workflow`, `Execution`, `Tool.*`). `Karakuri.Executor.Server` is the exception that uses PubSub; nothing else under `Executor` may. Broadcasting from the interpreter is the natural move under time pressure and it's wrong: the executor stays runnable from `iex` with nothing else started. Notify the pid; `Server` decides what that means. Jido is the designer's agent framework; it can run action pipelines too, but saved workflows always run on our interpreter.
 
-**The designer calls the executor, never the other way round.** `Designer.run/2` compiles a spec and dry-runs it with `Executor.execute/3`. That's the only coupling, and it points one way.
+**The designer calls the executor, never the other way round.** Two calls, both one way: `Designer.run/2` compiles a spec and dry-runs it with `Executor.execute/3`, and `Designer.save_workflow` stores an accepted workflow with `Executor.Server.add_workflow/2`. Nothing under `Karakuri.Executor`, `Karakuri.Compiler` or `Karakuri.Toolbox` references the designer.
 
 **No agent in the executor.** No planner choosing the next step, no model interpreting the definition. Control flow comes from the definition, always.
 
@@ -132,5 +132,6 @@ Same contract, plus: a timeout and retry-on-transient inside the tool; a stable 
 
 - Assert on error **tags**, never on `Exception.format/2` output — that string changes between Elixir releases.
 - `Executor.execute/3` is testable on its own with no server, no PubSub and no Phoenix, and it notifies the test process by default. Prefer that for interpreter behaviour.
-- Server and LiveView tests subscribe to `"execution_event"` and `assert_receive`. A run happens in another process, so wait for `:workflow_finished` before asserting on results.
+- Server and LiveView tests subscribe to `"execution_event"` and `assert_receive`. A run happens in another process, so wait for `:workflow_finished` before asserting on results. In a LiveView test, call `:sys.get_state(Karakuri.Executor.Server)` after that, so the broadcast has reached the view too before you `render`/`has_element?`.
+- The global Server keeps a lock while a run is in flight; to test `{:error, :busy}`, fake a run with `:sys.replace_state` instead of racing a real one.
 - Failure paths need tests as much as happy paths — a failing step must still produce a complete `%Execution{}`, never raise out of `execute/3`.

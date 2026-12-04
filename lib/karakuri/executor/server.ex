@@ -1,6 +1,5 @@
 defmodule Karakuri.Executor.Server do
   use GenServer
-  require Logger
 
   alias Karakuri.Executor.Workflow
   alias Karakuri.Executor.Execution
@@ -22,8 +21,9 @@ defmodule Karakuri.Executor.Server do
     GenServer.call(server, {:get_workflow, name})
   end
 
+  @doc "Starts a run of the named workflow; one run at a time."
   def start_workflow(name, input) do
-    GenServer.cast(__MODULE__, {:start_workflow, name, input})
+    GenServer.call(__MODULE__, {:start_workflow, name, input})
   end
 
   def put_workflow(workflow) do
@@ -67,30 +67,34 @@ defmodule Karakuri.Executor.Server do
     {:noreply, Map.merge(state, set_examples())}
   end
 
-  def handle_cast({:start_workflow, name, input}, %{execution_ref: nil} = state) do
-    workflow = Map.get(state.workflows, name)
-    pid = self()
-
-    task =
-      Task.Supervisor.async_nolink(Karakuri.Executor.TaskSupervisor, fn ->
-        Executor.execute(workflow, input, pid)
-      end)
-
-    execution = %Execution{workflow: workflow.name, status: :in_progress, steps: []}
-
-    {:noreply,
-     %{
-       state
-       | execution_ref: task.ref,
-         execution_workflow: workflow.name,
-         executions: Map.put(state.executions, workflow.name, execution)
-     }}
+  def handle_call({:start_workflow, _name, _input}, _from, %{execution_ref: ref} = state)
+      when not is_nil(ref) do
+    {:reply, {:error, :busy}, state}
   end
 
-  def handle_cast({:start_workflow, name, _input}, %{execution_ref: _ref} = state) do
-    # TODO handle case when a workflow is already running
-    Logger.warning("Workflow #{name} is already running.")
-    {:noreply, state}
+  def handle_call({:start_workflow, name, input}, _from, state) do
+    case Map.fetch(state.workflows, name) do
+      {:ok, workflow} ->
+        pid = self()
+
+        task =
+          Task.Supervisor.async_nolink(Karakuri.Executor.TaskSupervisor, fn ->
+            Executor.execute(workflow, input, pid)
+          end)
+
+        execution = %Execution{workflow: workflow.name, status: :in_progress, steps: []}
+
+        {:reply, :ok,
+         %{
+           state
+           | execution_ref: task.ref,
+             execution_workflow: workflow.name,
+             executions: Map.put(state.executions, workflow.name, execution)
+         }}
+
+      :error ->
+        {:reply, {:error, :not_found}, state}
+    end
   end
 
   def handle_call(:get_workflow_names, _from, state) do

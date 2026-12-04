@@ -106,7 +106,9 @@ defmodule KarakuriWeb.WorkflowLive.Components do
           assigns.step.input |> Map.keys() |> Enum.map(&Naming.humanize/1) |> Enum.join(", "),
         status: status,
         time: time,
-        bg_class: bg_class_for_status(status)
+        bg_class: bg_class_for_status(status),
+        output: (assigns.execution_step && assigns.execution_step.output) || %{},
+        error: assigns.execution_step && assigns.execution_step.error
       )
 
     ~H"""
@@ -128,12 +130,37 @@ defmodule KarakuriWeb.WorkflowLive.Components do
         <p><strong>{@name}</strong></p>
         <p><.icon name="hero-cog-6-tooth" class="size-4" /> {@tool}</p>
         <p>Inputs: {@inputs}</p>
-        <p>Output: {@execution_step |> inspect()}</p>
+        <.output_fields output={@output} />
+        <p :if={@error} class="text-error">Error: {format_error(@error)}</p>
       </div>
       <hr class={@bg_class} />
     </li>
     """
   end
+
+  attr :output, :map, required: true
+
+  @doc "A step's output, one line per field."
+  def output_fields(assigns) do
+    ~H"""
+    <dl :if={@output != %{}} class="text-sm">
+      <div :for={{field, value} <- Enum.sort(@output)} class="flex gap-2">
+        <dt class="text-base-content/60">{Naming.humanize(field)}:</dt>
+        <dd class="font-mono break-all">{format_value(value)}</dd>
+      </div>
+    </dl>
+    """
+  end
+
+  @doc "A value from a step's output or a run's result, as text."
+  def format_value(value) when is_binary(value), do: value
+  def format_value(nil), do: ""
+  def format_value(value) when is_number(value) or is_atom(value), do: to_string(value)
+  def format_value(value), do: inspect(value)
+
+  @doc "An execution step's error tag and reason, as text."
+  def format_error({tag, reason}) when is_atom(tag), do: "#{tag}: #{format_value(reason)}"
+  def format_error(error), do: format_value(error)
 
   def time(%{time: nil} = assigns) do
     ~H"""

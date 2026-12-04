@@ -9,7 +9,7 @@ defmodule Karakuri.Designer do
   alias Karakuri.Executor.Server
   alias Karakuri.Executor.Workflow
 
-  # A name the user picks on Save; the model's own name is kept as it is.
+  # The rule for a saved workflow's name, whether the model or the user picked it.
   @name_format ~r/^[a-z][a-z0-9_]*$/
   @name_max_length 64
 
@@ -161,7 +161,7 @@ defmodule Karakuri.Designer do
 
   @doc """
   Stores the workflow of a completed session on the executor side, under the
-  model's name or under `name`. Renaming only changes the workflow's name, never
+  model's name or under `name`. Both must pass `valid_name?/1`. Renaming only changes the workflow's name, never
   its steps. An existing name is refused, never overwritten.
   """
   def save_workflow(session_id, name \\ nil, registry \\ Registry, server \\ Server) do
@@ -180,15 +180,20 @@ defmodule Karakuri.Designer do
   defp savable(%Session{status: :completed}), do: :ok
   defp savable(_session), do: {:error, :not_completed}
 
-  defp workflow_name(session, nil), do: {:ok, session.workflow.name}
+  defp workflow_name(session, nil), do: workflow_name(session, session.workflow.name)
 
-  defp workflow_name(_session, name) when is_binary(name) do
-    if String.length(name) <= @name_max_length and name =~ @name_format,
-      do: {:ok, name},
-      else: {:error, :invalid_name}
+  defp workflow_name(_session, name) do
+    if valid_name?(name), do: {:ok, name}, else: {:error, :invalid_name}
   end
 
-  defp workflow_name(_session, _name), do: {:error, :invalid_name}
+  @doc """
+  Whether `name` can name a saved workflow: lowercase letters, digits and
+  underscores, starting with a letter, at most #{@name_max_length} characters.
+  """
+  def valid_name?(name) when is_binary(name),
+    do: String.length(name) <= @name_max_length and name =~ @name_format
+
+  def valid_name?(_name), do: false
 
   defp mark_saved(%Session{saved_as: nil} = session, name), do: %{session | saved_as: name}
   defp mark_saved(_session, _name), do: {:error, :already_saved}

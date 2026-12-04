@@ -63,6 +63,14 @@ defmodule Karakuri.Designer.Registry do
     GenServer.cast(server, {:agent_event, session_id, event})
   end
 
+  @doc """
+  The pid of the task driving the session's agent, or `nil` once it has ended.
+  For tests and tooling, e.g. to release the mock agent's "wait" scenario.
+  """
+  def agent_task_pid(server \\ __MODULE__, session_id) do
+    GenServer.call(server, {:agent_task_pid, session_id})
+  end
+
   @impl true
   def init(sessions), do: {:ok, %{sessions: sessions, tasks: %{}}}
 
@@ -83,6 +91,16 @@ defmodule Karakuri.Designer.Registry do
       {:error, reason} ->
         {:reply, {:error, reason}, state}
     end
+  end
+
+  def handle_call({:agent_task_pid, session_id}, _from, state) do
+    pid =
+      Enum.find_value(state.tasks, fn
+        {_ref, {^session_id, task}} -> task.pid
+        _entry -> nil
+      end)
+
+    {:reply, pid, state}
   end
 
   def handle_call({:get_session, id}, _from, state) do

@@ -60,26 +60,53 @@ defmodule Karakuri.Designer.Agent.MockAgent do
         %{kind: :llm_delta, data: %{chunk_type: :content, delta: "Done", model: "mock:model"}},
         %{kind: :llm_delta, data: %{chunk_type: :content, delta: ".", model: "mock:model"}},
         %{kind: :checkpoint, data: %{token: "mock-token", reason: :after_llm}},
-        %{kind: :keepalive, data: %{source: :tool_execution}}
+        %{kind: :keepalive, data: %{source: :tool_execution}},
+        %{
+          kind: :llm_completed,
+          llm_call_id: "mock-call-1",
+          data: %{
+            call_id: "mock-call-1",
+            turn_type: :tool_calls,
+            text: "Let me try a first draft.",
+            thinking_content: nil
+          }
+        }
       ]
     end
 
-    calls = requirement |> script() |> Enum.flat_map(&tool_call(&1, context))
+    calls =
+      requirement
+      |> script()
+      |> Enum.with_index(1)
+      |> Enum.flat_map(fn {call, n} -> tool_call(call, "mock-tool-#{n}", context) end)
 
     finish = fn ->
       [%{kind: :request_completed, data: %{result: @result, termination_reason: :final_answer}}]
     end
 
-    {:ok, %{request: request, events: Stream.flat_map([start | calls] ++ [finish], & &1.())}}
+    events =
+      ([start | calls] ++ [finish])
+      |> Stream.flat_map(& &1.())
+      |> Stream.with_index(1)
+      |> Stream.map(fn {event, n} -> Map.put(event, :id, "mock-evt-#{n}") end)
+
+    {:ok, %{request: request, events: events}}
   end
 
-  defp tool_call({action, params}, context) do
+  defp tool_call({action, params}, tool_call_id, context) do
     name = action.name()
     arguments = Map.new(params, fn {key, value} -> {Atom.to_string(key), value} end)
 
     [
       fn ->
-        [%{kind: :tool_started, tool_name: name, data: %{tool_name: name, arguments: arguments}}]
+        [
+          %{
+            kind: :tool_started,
+            tool_name: name,
+            tool_call_id: tool_call_id,
+            data: %{tool_call_id: tool_call_id, tool_name: name, arguments: arguments}
+          }
+        ]
       end,
       fn ->
         {:ok, result} = action.run(params, context)
@@ -88,7 +115,8 @@ defmodule Karakuri.Designer.Agent.MockAgent do
           %{
             kind: :tool_completed,
             tool_name: name,
-            data: %{tool_name: name, result: {:ok, result, []}}
+            tool_call_id: tool_call_id,
+            data: %{tool_call_id: tool_call_id, tool_name: name, result: {:ok, result, []}}
           }
         ]
       end

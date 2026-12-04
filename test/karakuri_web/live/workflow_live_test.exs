@@ -31,11 +31,16 @@ defmodule KarakuriWeb.WorkflowLiveTest do
 
     text = "I sat at my desk, stared into the garden and thought \"42 will do\" I typed it out."
 
+    Phoenix.PubSub.subscribe(Karakuri.PubSub, "execution_event")
+
     view
     |> form("#start-workflow-form")
     |> render_submit(%{"text" => text, "workflow_name" => "extract_number"})
 
-    render(view)
+    # The run happens in another process; wait for its end, and for the Server
+    # to have broadcast it to the view too.
+    assert_receive {:notify, :workflow_finished, "extract_number", "42"}
+    _ = :sys.get_state(Server)
 
     assert has_element?(view, "#workflow-step-sentence .bg-success")
     assert has_element?(view, "#workflow-step-quote .bg-success")
@@ -81,5 +86,45 @@ defmodule KarakuriWeb.WorkflowLiveTest do
 
     assert_redirect(view, "/workflows")
     assert Server.get_last_execution("extract_number") == nil
+  end
+
+  test "shows runs it didn't start itself", %{conn: conn} do
+    Phoenix.PubSub.subscribe(Karakuri.PubSub, "execution_event")
+    {:ok, view, _html} = live(conn, ~p"/workflows/extract_number")
+
+    text = "I sat at my desk, stared into the garden and thought \"42 will do\" I typed it out."
+    assert :ok = Server.start_workflow("extract_number", %{"text" => text})
+
+    assert_receive {:notify, :workflow_finished, "extract_number", "42"}
+    _ = :sys.get_state(Server)
+
+    assert has_element?(view, "#workflow-result", "42")
+  end
+
+  test "a busy server shows an error instead of started", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/workflows/extract_number")
+
+    :sys.replace_state(Server, &%{&1 | execution_ref: make_ref(), execution_workflow: "x"})
+
+    on_exit(fn ->
+      :sys.replace_state(Server, &%{&1 | execution_ref: nil, execution_workflow: nil})
+    end)
+
+    view
+    |> form("#start-workflow-form")
+    |> render_submit(%{"text" => "42", "workflow_name" => "extract_number"})
+
+    assert has_element?(view, "#flash-error")
+    refute has_element?(view, "#flash-info")
+  end
+
+  test "an unknown workflow shows not found", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/workflows/no_such_workflow")
+    assert has_element?(view, "#workflow-not-found")
+  end
+
+  test "links to the designer", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/workflows")
+    assert has_element?(view, "#new-design-link[href='/designer']")
   end
 end

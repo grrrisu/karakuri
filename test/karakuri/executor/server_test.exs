@@ -61,4 +61,24 @@ defmodule Karakuri.Executor.ServerTest do
     assert {:error, :already_exists} =
              Server.add_workflow(server, %Workflow{name: "extract_number"})
   end
+
+  test "starting an unknown workflow is an error and the server survives" do
+    pid = Process.whereis(Server)
+
+    assert {:error, :not_found} = Server.start_workflow("no_such_workflow", %{"text" => "x"})
+
+    assert Process.whereis(Server) == pid
+    assert "extract_number" in Server.get_workflow_names()
+  end
+
+  test "a second run while one is in progress is refused" do
+    # A run in progress, without timing: the Server only checks its execution ref.
+    :sys.replace_state(Server, &%{&1 | execution_ref: make_ref(), execution_workflow: "x"})
+
+    on_exit(fn ->
+      :sys.replace_state(Server, &%{&1 | execution_ref: nil, execution_workflow: nil})
+    end)
+
+    assert {:error, :busy} = Server.start_workflow("extract_number", %{"text" => "42"})
+  end
 end

@@ -2,6 +2,7 @@ defmodule Karakuri.Designer.RegistryTest do
   use ExUnit.Case, async: true
 
   alias Karakuri.Designer
+  alias Karakuri.DesignerHelpers
   alias Karakuri.Designer.Registry
   alias Karakuri.Designer.Session
 
@@ -21,10 +22,7 @@ defmodule Karakuri.Designer.RegistryTest do
     {:ok, session} = Registry.create_session(registry, "wait: " <> requirement, @sample)
     Phoenix.PubSub.subscribe(Karakuri.PubSub, Designer.topic(session.id))
 
-    {_ref, {_id, task}} =
-      Enum.find(:sys.get_state(registry).tasks, fn {_ref, {id, _task}} -> id == session.id end)
-
-    send(task.pid, :go)
+    DesignerHelpers.release_agent(session.id, registry)
     session
   end
 
@@ -83,7 +81,7 @@ defmodule Karakuri.Designer.RegistryTest do
       assert stored.checks_left == Session.check_budget() - 2
 
       assert Enum.map(stored.messages, & &1.kind) ==
-               ([:request_started, :llm_started] ++
+               ([:request_started, :llm_started, :llm_completed] ++
                   List.duplicate([:tool_started, :tool_completed], 3) ++ [:request_completed])
                |> List.flatten()
     end

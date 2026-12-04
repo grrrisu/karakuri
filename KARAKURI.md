@@ -27,7 +27,7 @@ If that works convincingly, it's worth following up. Anything not needed for tha
 
 ## Demo
 
-1. **`extract_number`** — regex steps only. Run it. Unset the API key, restart, run it again on different input. It still works: the designer is gone, the workflow isn't.
+1. **`extract_number`, designed in the browser** — regex steps only. On `/designer`, describe what to extract ("Extract the number from the text.") and paste a sample. The session page shows the agent working live: its drafts, each check's result, its reasoning (collapsed). When it submits, the page shows the extracted values from the dry run; check them, name the workflow and Save. Open it under `/workflows/<name>` and run it on a different text. Unset the API key, restart, run it again: it still works — the designer is gone, the workflow isn't.
 2. *To be defined.*
 
 ## Architecture
@@ -300,6 +300,8 @@ Impossible is a legitimate answer, not a failure.
 
 **The gate is code, not the model.** Whatever shape the loop takes, a spec reaches the review screen only through a passing `run/2` run by our code — never because the model said it was done. And the sample comes from the session, never from the model.
 
+**The dry run shows on review** (decided 2026-12-04): the session page renders the accepted submit's `%Execution{}` with the same `workflow_steps` timeline the run page uses, so the reviewer sees each step's output on the sample. Each check's result also appears in the design timeline as it happens.
+
 **Human review shows extracted values, not the spec.** A pattern that matches the wrong thing passes every automatic check; only a person looking at the result catches it.
 
 ## Compiler
@@ -320,4 +322,3 @@ Validates in phases — shape, tool resolution, params, refs, output — and col
 ## Open questions
 
 - What is the second demo?
-- Does the designer's dry run show in the UI timeline, or stay silent?
