@@ -6,11 +6,19 @@ defmodule Karakuri.Designer do
   alias Karakuri.Compiler
   alias Karakuri.Executor
   alias Karakuri.Executor.Execution
+  alias Karakuri.Executor.Server
   alias Karakuri.Executor.Workflow
+
+  # A name the user picks on Save; the model's own name is kept as it is.
+  @name_format ~r/^[a-z][a-z0-9_]*$/
+  @name_max_length 64
 
   def start_session(requirement, sample, registry \\ Registry) do
     Registry.create_session(registry, requirement, sample)
   end
+
+  @doc "The PubSub topic of a session's design events; see `Karakuri.Designer.Registry`."
+  def topic(session_id), do: "design:" <> session_id
 
   @doc """
   Compiles `spec` and dry-runs it on `sample`. Knows nothing about sessions,
@@ -55,7 +63,10 @@ defmodule Karakuri.Designer do
         report = Report.check(run(spec, session.sample), session.checks_left)
 
         Registry.get_and_update(registry, session_id, fn current ->
-          %{current | attempts: [%{spec: spec, result: report} | current.attempts]}
+          %{
+            current
+            | attempts: [%{spec: spec, result: report, submitted?: false} | current.attempts]
+          }
         end)
 
         {:ok, report}
@@ -66,18 +77,22 @@ defmodule Karakuri.Designer do
   end
 
   @doc """
-  The gate: re-runs `spec` and completes the session if it passes. A passing submit
-  is free, even with no checks left. A failing one spends a check like
-  `check_workflow`; with none left, it ends the session as failed.
+  The gate. A spec is only accepted after `check_workflow` passed for it; otherwise
+  the submit is refused, at no cost. Then `spec` is run again, and the session
+  completes if it passes. A passing submit is free, even with no checks left. A
+  failing one spends a check like `check_workflow`; with none left, it ends the
+  session as failed.
   """
   def submit_workflow(session_id, spec, registry \\ Registry) do
     with {:ok, session} <- Registry.get_session(registry, session_id),
-         :ok <- running(session) do
+         :ok <- running(session),
+         :ok <- checked(session, spec) do
       case run(spec, session.sample) do
         {:ok, workflow, execution} ->
           registry
           |> update_running(session_id, fn current ->
-            %{current | status: :completed, workflow: workflow, execution: execution}
+            with :ok <- checked(current, spec),
+                 do: %{current | status: :completed, workflow: workflow, execution: execution}
           end)
           |> accepted()
 
@@ -102,12 +117,37 @@ defmodule Karakuri.Designer do
 
   defp failed_submit(session, spec, result) do
     checks_left = max(session.checks_left - 1, 0)
-    attempt = %{spec: spec, result: Report.check(result, checks_left), submitted: true}
+    attempt = %{spec: spec, result: Report.check(result, checks_left), submitted?: true}
     updated = %{session | checks_left: checks_left, attempts: [attempt | session.attempts]}
 
     if session.checks_left == 0,
       do: %{updated | status: :failed, reason: "check budget exhausted"},
       else: updated
+  end
+
+  # A submit must follow a passing check of the same spec, compared after decoding
+  # so whitespace and key order don't matter. A spec that doesn't decode isn't
+  # refused here: it fails the run like any invalid spec, and costs a check.
+  defp checked(session, spec) do
+    with {:ok, decoded} <- decode(spec) do
+      if Enum.any?(
+           session.attempts,
+           &(&1.result.status == "passed" and decode(&1.spec) == {:ok, decoded})
+         ),
+         do: :ok,
+         else: {:error, {:refused, "submit a spec only after check_workflow passed for it"}}
+    else
+      :error -> :ok
+    end
+  end
+
+  defp decode(spec) when is_map(spec), do: spec |> Jason.encode!() |> decode()
+
+  defp decode(spec) do
+    case Jason.decode(spec) do
+      {:ok, decoded} -> {:ok, decoded}
+      {:error, _} -> :error
+    end
   end
 
   @doc "Ends the session as impossible."
@@ -118,6 +158,40 @@ defmodule Karakuri.Designer do
     end)
     |> accepted()
   end
+
+  @doc """
+  Stores the workflow of a completed session on the executor side, under the
+  model's name or under `name`. Renaming only changes the workflow's name, never
+  its steps. An existing name is refused, never overwritten.
+  """
+  def save_workflow(session_id, name \\ nil, registry \\ Registry, server \\ Server) do
+    with {:ok, session} <- Registry.get_session(registry, session_id),
+         :ok <- savable(session),
+         {:ok, name} <- workflow_name(session, name),
+         :ok <- Server.add_workflow(server, %{session.workflow | name: name}),
+         {:ok, _session} <- Registry.get_and_update(registry, session_id, &mark_saved(&1, name)) do
+      {:ok, name}
+    end
+  end
+
+  defp savable(%Session{saved_as: saved_as}) when is_binary(saved_as),
+    do: {:error, :already_saved}
+
+  defp savable(%Session{status: :completed}), do: :ok
+  defp savable(_session), do: {:error, :not_completed}
+
+  defp workflow_name(session, nil), do: {:ok, session.workflow.name}
+
+  defp workflow_name(_session, name) when is_binary(name) do
+    if String.length(name) <= @name_max_length and name =~ @name_format,
+      do: {:ok, name},
+      else: {:error, :invalid_name}
+  end
+
+  defp workflow_name(_session, _name), do: {:error, :invalid_name}
+
+  defp mark_saved(%Session{saved_as: nil} = session, name), do: %{session | saved_as: name}
+  defp mark_saved(_session, _name), do: {:error, :already_saved}
 
   # Applies `fun` atomically, but only while the session is running.
   defp update_running(registry, session_id, fun) do

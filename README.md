@@ -25,6 +25,7 @@ MOCK_AGENT=true
 | Variable            | Required | Description                         |
 | ------------------- | -------- | ----------------------------------- |
 | `ANTHROPIC_API_KEY` | Yes, unless `MOCK_AGENT` is set | Anthropic API key used by ReqLLM/Jido AI for the designer agent |
+| `JIDO_REACT_TOKEN_SECRET` | In prod | Secret jido_ai signs ReAct checkpoint tokens with. Without it (dev, test) jido_ai uses an ephemeral one and logs a warning. Generate one with `mix phx.gen.secret` |
 | `MOCK_AGENT`        | No       | When set to any value, uses `Karakuri.Designer.Agent.MockAgent` instead of `Karakuri.Designer.Agent`. Remove the line (don't set it to `false`) to use the real agent |
 
 Values from `.env` files are mapped into application config, not the OS environment, so `System.get_env/1` returns `nil` for them. To check values from IEx:
@@ -36,7 +37,7 @@ Application.get_env(:karakuri, :designer_agent_module)
 
 Restart the server after changing a `.env` file.
 
-In production, set `ANTHROPIC_API_KEY` in the real environment.
+In production, set `ANTHROPIC_API_KEY` and `JIDO_REACT_TOKEN_SECRET` in the real environment.
 
 Ready to run in production? Please [check our deployment guides](https://phoenix.hexdocs.pm/deployment.html).
 

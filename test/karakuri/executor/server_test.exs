@@ -2,6 +2,7 @@ defmodule Karakuri.Executor.ServerTest do
   use ExUnit.Case, async: false
 
   alias Karakuri.Executor.Server
+  alias Karakuri.Executor.Workflow
 
   setup do
     Phoenix.PubSub.subscribe(Karakuri.PubSub, "execution_event")
@@ -45,5 +46,19 @@ defmodule Karakuri.Executor.ServerTest do
 
     assert_receive {:notify, :step_finished, "extract_number",
                     %{name: "number", status: :completed}}
+  end
+
+  test "add_workflow stores a new name and never overwrites" do
+    server = start_supervised!({Server, name: nil})
+    workflow = %Workflow{name: "new_one", input: "text"}
+
+    assert :ok = Server.add_workflow(server, workflow)
+    assert Server.get_workflow(server, "new_one") == workflow
+
+    assert {:error, :already_exists} = Server.add_workflow(server, %{workflow | input: "other"})
+    assert Server.get_workflow(server, "new_one") == workflow
+
+    assert {:error, :already_exists} =
+             Server.add_workflow(server, %Workflow{name: "extract_number"})
   end
 end

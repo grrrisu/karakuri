@@ -1,6 +1,7 @@
 defmodule Karakuri.Designer.RegistryTest do
   use ExUnit.Case, async: true
 
+  alias Karakuri.Designer
   alias Karakuri.Designer.Registry
   alias Karakuri.Designer.Session
 
@@ -12,82 +13,169 @@ defmodule Karakuri.Designer.RegistryTest do
     %{registry: registry}
   end
 
-  # Waits for the session's agent task to end, then for the Registry to handle its result.
-  defp await_agent(registry, session) do
-    ref = Process.monitor(session.agent_task.pid)
-    # :noproc when the task ended before the monitor was set up
-    assert_receive {:DOWN, ^ref, :process, _pid, reason} when reason in [:normal, :noproc],
-                   5_000
+  @dropped_kinds [:llm_delta, :checkpoint, :keepalive]
 
-    _ = :sys.get_state(registry)
-    {:ok, stored} = Registry.get_session(registry, session.id)
-    stored
+  # Starts a session whose mock agent waits, subscribes to its topic, then lets the
+  # agent go, so no event is missed.
+  defp start_design(registry, requirement) do
+    {:ok, session} = Registry.create_session(registry, "wait: " <> requirement, @sample)
+    Phoenix.PubSub.subscribe(Karakuri.PubSub, Designer.topic(session.id))
+
+    {_ref, {_id, task}} =
+      Enum.find(:sys.get_state(registry).tasks, fn {_ref, {id, _task}} -> id == session.id end)
+
+    send(task.pid, :go)
+    session
+  end
+
+  # The :design_checked and :design_ended messages, in the order they were sent,
+  # up to and including :design_ended.
+  defp outcome_messages(id) do
+    receive do
+      {:design_checked, ^id, attempt} ->
+        [{:checked, attempt.result.status} | outcome_messages(id)]
+
+      {:design_ended, ^id, status} ->
+        [{:ended, status}]
+    after
+      5_000 -> flunk("no :design_ended for #{id}")
+    end
+  end
+
+  # Waits for the end of the agent's stream, then returns the stored session.
+  defp await_stream(registry, id) do
+    assert_receive {:design_event, ^id, %{kind: :request_completed}}, 5_000
+    {:ok, session} = Registry.get_session(registry, id)
+    session
   end
 
   describe "create_session/3 with the mock agent" do
     test "starts a running session and its agent", %{registry: registry} do
-      assert {:ok, %Session{} = session} =
-               Registry.create_session(registry, @requirement, @sample)
+      session = start_design(registry, @requirement)
 
       assert is_binary(session.id)
-      assert session.requirement == @requirement
+      assert session.requirement == "wait: " <> @requirement
       assert session.sample == @sample
       assert session.status == :running
       assert session.checks_left == Session.check_budget()
       assert session.attempts == []
-      assert %Task{} = session.agent_task
       assert is_pid(session.agent_pid)
 
-      await_agent(registry, session)
+      assert {:ended, :completed} in outcome_messages(session.id)
     end
 
-    test "the happy path ends completed through submit_workflow", %{registry: registry} do
-      {:ok, session} = Registry.create_session(registry, @requirement, @sample)
-      stored = await_agent(registry, session)
+    test "the happy path is broadcast in order and ends completed", %{registry: registry} do
+      %{id: id} = start_design(registry, @requirement)
 
+      assert_receive {:design_event, ^id, %{kind: :request_started}}
+
+      assert outcome_messages(id) == [
+               {:checked, "invalid"},
+               {:checked, "passed"},
+               {:ended, :completed}
+             ]
+
+      stored = await_stream(registry, id)
       assert stored.status == :completed
       assert stored.workflow.name == "find_number"
       assert stored.execution.output == "42"
       assert [%{result: %{status: "passed"}}, %{result: %{status: "invalid"}}] = stored.attempts
       assert stored.checks_left == Session.check_budget() - 2
-      assert stored.agent_task == nil
 
-      # The mock also emits two :llm_delta events; they are not stored.
-      assert Enum.map(stored.messages, & &1.kind) == [
-               :request_started,
-               :llm_started,
-               :request_completed
-             ]
+      assert Enum.map(stored.messages, & &1.kind) ==
+               ([:request_started, :llm_started] ++
+                  List.duplicate([:tool_started, :tool_completed], 3) ++ [:request_completed])
+               |> List.flatten()
     end
 
-    test "an impossible requirement ends impossible", %{registry: registry} do
-      {:ok, session} = Registry.create_session(registry, "This is impossible", @sample)
-      stored = await_agent(registry, session)
+    test "dropped events are neither broadcast nor stored", %{registry: registry} do
+      %{id: id} = start_design(registry, @requirement)
+      stored = await_stream(registry, id)
 
+      refute Enum.any?(stored.messages, &(&1.kind in @dropped_kinds))
+
+      for kind <- @dropped_kinds do
+        refute_received {:design_event, ^id, %{kind: ^kind}}
+      end
+    end
+
+    test "an impossible requirement ends impossible, once", %{registry: registry} do
+      %{id: id} = start_design(registry, "This is impossible")
+
+      assert outcome_messages(id) == [{:ended, :impossible}]
+
+      stored = await_stream(registry, id)
       assert stored.status == :impossible
       assert stored.reason == "The text is in a PDF."
       assert stored.suggested_tools == ["pdf2text"]
+
+      refute_receive {:design_ended, ^id, _status}, 200
     end
 
-    test "an agent that ends without submitting leaves the session failed", %{
+    test "an agent that ends without submitting leaves the session failed, once", %{
       registry: registry
     } do
-      {:ok, session} = Registry.create_session(registry, "Try, then give up", @sample)
-      stored = await_agent(registry, session)
+      %{id: id} = start_design(registry, "Try, then give up")
 
+      assert outcome_messages(id) == [{:checked, "invalid"}, {:ended, :failed}]
+
+      {:ok, stored} = Registry.get_session(registry, id)
       assert stored.status == :failed
       assert stored.reason == "agent ended without submitting"
       assert [%{result: %{status: "invalid"}}] = stored.attempts
+
+      refute_receive {:design_ended, ^id, _status}, 200
     end
 
     test "generates unique ids", %{registry: registry} do
-      {:ok, a} = Registry.create_session(registry, @requirement, @sample)
-      {:ok, b} = Registry.create_session(registry, @requirement, @sample)
+      a = start_design(registry, @requirement)
+      b = start_design(registry, @requirement)
 
       refute a.id == b.id
 
-      await_agent(registry, a)
-      await_agent(registry, b)
+      assert {:ended, :completed} in outcome_messages(a.id)
+      assert {:ended, :completed} in outcome_messages(b.id)
+    end
+  end
+
+  describe "agent_event/3" do
+    setup do
+      session = %Session{id: "session-1", requirement: @requirement, sample: @sample}
+
+      registry =
+        start_supervised!({Registry, name: nil, sessions: %{session.id => session}}, id: :seeded)
+
+      Phoenix.PubSub.subscribe(Karakuri.PubSub, Designer.topic(session.id))
+      %{registry: registry, session: session}
+    end
+
+    test "stores the event without reasoning_details and broadcasts it unchanged", %{
+      registry: registry,
+      session: session
+    } do
+      event = %{
+        kind: :llm_completed,
+        data: %{
+          text: "",
+          thinking_content: "Let me think.",
+          reasoning_details: [%{signature: "x"}]
+        }
+      }
+
+      Registry.agent_event(registry, session.id, event)
+
+      assert_receive {:design_event, "session-1", ^event}
+      {:ok, stored} = Registry.get_session(registry, session.id)
+
+      assert [%{kind: :llm_completed, data: %{thinking_content: "Let me think."} = data}] =
+               stored.messages
+
+      refute Map.has_key?(data, :reasoning_details)
+    end
+
+    test "ignores events for an unknown session", %{registry: registry, session: session} do
+      Registry.agent_event(registry, "unknown", %{kind: :llm_started, data: %{}})
+      assert {:ok, ^session} = Registry.get_session(registry, session.id)
     end
   end
 

@@ -25,7 +25,6 @@ defmodule Karakuri.Designer.AgentStopTest do
     _ = :sys.get_state(registry)
     {:ok, stored} = Registry.get_session(registry, session.id)
     assert stored.agent_pid == nil
-    assert stored.agent_task == nil
     assert stored.status == :failed
   end
 

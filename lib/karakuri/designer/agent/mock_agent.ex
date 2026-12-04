@@ -5,6 +5,8 @@ defmodule Karakuri.Designer.Agent.MockAgent do
   only the model is fake.
 
   The scenario is picked from the requirement:
+  - contains "wait": waits for a `:go` message (sent to the agent task) before the
+    first event, then goes on with one of the scenarios below
   - contains "impossible": calls `report_impossible`
   - contains "give up": one failing check, then ends without submitting
   - otherwise: an invalid check, a passing check, then `submit_workflow`
@@ -32,41 +34,74 @@ defmodule Karakuri.Designer.Agent.MockAgent do
 
   @invalid_spec String.replace(@valid_spec, "regex@1", "regexp@1")
 
-  # :llm_completed: the agent’s text between tool calls.
-  # :tool_started: “checking draft 2…”.
-  # :tool_completed: the check result in the timeline.
-  # :request_failed
-
+  # The events are a lazy stream, like the real agent's: each tool call runs
+  # while the task consumes the stream, between its :tool_started and
+  # :tool_completed events. Event shapes follow Jido.AI.Runtime.Event.
   @impl true
   def ask_stream(_pid, message, opts \\ []) do
     context = Keyword.get(opts, :tool_context, %{})
     request = %{id: "mock-request-#{System.unique_integer([:positive])}", status: :pending}
+    requirement = requirement(message)
 
-    message |> requirement() |> script() |> Enum.each(&call(&1, context))
+    start = fn ->
+      if requirement =~ "wait", do: wait_for_go()
 
-    events = [
-      %{
-        kind: :request_started,
-        data: %{query: message, config_fingerprint: "mock-fingerprint"}
-      },
-      %{
-        kind: :llm_started,
-        llm_call_id: "mock-call-1",
-        data: %{model: "mock:model", message_count: 2, call_id: "mock-call-1"}
-      },
-      # Per-token events, as a streaming model sends them. AgentTask drops them.
-      %{kind: :llm_delta, data: %{chunk_type: :content, delta: "Done", model: "mock:model"}},
-      %{kind: :llm_delta, data: %{chunk_type: :content, delta: ".", model: "mock:model"}},
-      %{
-        kind: :request_completed,
-        data: %{
-          result: @result,
-          termination_reason: :final_answer
-        }
-      }
+      [
+        %{
+          kind: :request_started,
+          data: %{query: message, config_fingerprint: "mock-fingerprint"}
+        },
+        %{
+          kind: :llm_started,
+          llm_call_id: "mock-call-1",
+          data: %{model: "mock:model", message_count: 2, call_id: "mock-call-1"}
+        },
+        # Per-token and bookkeeping events, as the real stream sends them. AgentTask drops them.
+        %{kind: :llm_delta, data: %{chunk_type: :content, delta: "Done", model: "mock:model"}},
+        %{kind: :llm_delta, data: %{chunk_type: :content, delta: ".", model: "mock:model"}},
+        %{kind: :checkpoint, data: %{token: "mock-token", reason: :after_llm}},
+        %{kind: :keepalive, data: %{source: :tool_execution}}
+      ]
+    end
+
+    calls = requirement |> script() |> Enum.flat_map(&tool_call(&1, context))
+
+    finish = fn ->
+      [%{kind: :request_completed, data: %{result: @result, termination_reason: :final_answer}}]
+    end
+
+    {:ok, %{request: request, events: Stream.flat_map([start | calls] ++ [finish], & &1.())}}
+  end
+
+  defp tool_call({action, params}, context) do
+    name = action.name()
+    arguments = Map.new(params, fn {key, value} -> {Atom.to_string(key), value} end)
+
+    [
+      fn ->
+        [%{kind: :tool_started, tool_name: name, data: %{tool_name: name, arguments: arguments}}]
+      end,
+      fn ->
+        {:ok, result} = action.run(params, context)
+
+        [
+          %{
+            kind: :tool_completed,
+            tool_name: name,
+            data: %{tool_name: name, result: {:ok, result, []}}
+          }
+        ]
+      end
     ]
+  end
 
-    {:ok, %{request: request, events: events}}
+  # The "wait" scenario lets a test subscribe before the first event.
+  defp wait_for_go do
+    receive do
+      :go -> :ok
+    after
+      5_000 -> :ok
+    end
   end
 
   @impl true
@@ -107,10 +142,6 @@ defmodule Karakuri.Designer.Agent.MockAgent do
           {SubmitWorkflow, %{spec: @valid_spec}}
         ]
     end
-  end
-
-  defp call({action, params}, context) do
-    {:ok, _result} = action.run(params, context)
   end
 
   defp requirement(message) do

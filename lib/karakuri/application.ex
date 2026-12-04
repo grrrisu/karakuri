@@ -8,6 +8,8 @@ defmodule Karakuri.Application do
   @impl true
   def start(_type, _args) do
     children = [
+      # First: the servers below broadcast on it.
+      {Phoenix.PubSub, name: Karakuri.PubSub},
       {Task.Supervisor, name: Karakuri.Executor.TaskSupervisor},
       Karakuri.Executor.Server,
       Karakuri.Executor.Callbacks,
@@ -19,7 +21,6 @@ defmodule Karakuri.Application do
       KarakuriWeb.Telemetry,
       Karakuri.Repo,
       {DNSCluster, query: Application.get_env(:karakuri, :dns_cluster_query) || :ignore},
-      {Phoenix.PubSub, name: Karakuri.PubSub},
       # Start a worker by calling: Karakuri.Worker.start_link(arg)
       # {Karakuri.Worker, arg},
       # Start to serve requests, typically the last entry

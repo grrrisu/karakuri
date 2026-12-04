@@ -127,7 +127,7 @@ Karakuri.Designer                    public API
   check_workflow(session_id, spec)   ┐
   submit_workflow(session_id, spec)  ├ agent-facing: session-bound, JSON-shaped in and out
   report_impossible(session_id, …)   ┘
-  save_workflow(session_id)          human Save → Karakuri.Executor.Server.put_workflow
+  save_workflow(session_id, name)    human Save → Karakuri.Executor.Server.add_workflow
 
 Karakuri.Designer.Registry             GenServer: sessions by id, agent tasks, "design:<id>" broadcasts
 
@@ -162,6 +162,10 @@ The catalog and the spec rules go into the system prompt rather than a `list_too
 **Limits are ours, not Jido's.** `Designer` counts checks per session and answers `{status: "refused", reason: "check budget exhausted (3 of 3 used)"}` after N, where N is `Session.check_budget/0`, currently 3. Jido's iteration limit is a backstop, not the budget.
 
 **Submit is not a free check.** A passing `submit_workflow` costs nothing and completes the session, even with no checks left (the last check may have passed). A failing submit spends a check and is recorded as an attempt (`submitted: true`), like `check_workflow`. A failing submit with no checks left ends the session as failed.
+
+**Submit only what passed a check.** `submit_workflow` refuses a spec unless a `check_workflow` of the same spec passed earlier (compared after JSON decoding, so whitespace and key order don't matter). The refusal costs nothing. Without it, a model calling check and submit in the same turn (Jido runs them in parallel) can complete a session with an untested spec — which happened in the spike.
+
+**Save refuses name collisions, never overwrites** (decided 2026-12-04). `save_workflow(session_id, name)` stores the workflow under the model's name, or under `name` if the user picks one (`^[a-z][a-z0-9_]*$`, at most 64 characters). An existing name returns `{:error, :already_exists}`, and the UI asks for another name. Renaming changes only the workflow's name, never its steps: humans review, they don't edit definitions. A session is saved once.
 
 ### How a tool call works (jido_ai 2.4)
 
@@ -207,23 +211,26 @@ Each Action is a few lines: unpack params and context, call `Designer`, return i
       → Designer.Registry starts a design Task, monitors it  (never ask_sync inside it — see below)
  2. design Task: Jido.AgentServer.start(agent, state: %{session_id: id})
                  Agent.ask_stream(pid, prompt)                 prompt = requirement + sample text
-                 for each event → notify Designer.Registry → broadcast "design:<id>" {:agent_event, …}   (see "Seeing what the agent does")
+                 for each kept event → cast to Designer.Registry → store, then broadcast {:design_event, id, event}   (see "Seeing what the agent does")
  3. ┌ agent → check_workflow(spec)
     │   → Designer.check_workflow(session_id, spec)
     │       → Designer.Registry: spend one check from the budget
     │       → Designer.run(spec, session.sample)
     │            → Compiler.compile(spec)                      {:error, [msg]} → back to the agent
     │            → Executor.execute(workflow, %{workflow.input => sample})
-    │       → Designer.Registry: record attempt, then broadcast "design:<id>" {:checked, n, result}
+    │       → Designer.Registry: record attempt, then broadcast {:design_checked, id, attempt}
     │   ← JSON result to the agent
     └ agent loops as it sees fit
  4. agent → submit_workflow(spec)
       → Designer.submit_workflow(session_id, spec)
+          → refused unless a check of the same spec passed (no cost)
           → Designer.run again (the gate)
-          → Designer.Registry: session := completed(workflow, execution), then broadcast "design:<id>" :completed
+          → Designer.Registry: session := completed(workflow, execution), then broadcast {:design_ended, id, :completed}
       ← {accepted: true} — the agent writes a final message and its process ends
- 5. Designer.Registry sees the agent exit.  Session still open → mark failed (budget spent, crash, gave up), broadcast.
- 6. WorkflowLive shows extracted values.  Human clicks Save → Designer.save_workflow(session_id) → Karakuri.Executor.Server.put_workflow.
+ 5. Designer.Registry sees the agent exit and stops the agent.  Session still open → mark failed (budget spent, crash, gave up),
+    then broadcast {:design_ended, id, :failed}.
+ 6. WorkflowLive shows extracted values.  Human clicks Save → Designer.save_workflow(session_id, name)
+      → Karakuri.Executor.Server.add_workflow — refuses an existing name; then broadcast {:design_saved, id, name}.
 ```
 
 ### The mock agent
@@ -242,7 +249,16 @@ What it does not cover: the `Jido.Action` wrappers and the prompt. Those are thi
 
 ### Seeing what the agent does
 
-The design Task drives the agent with `ask_stream/3` and consumes its `%Jido.AI.Reasoning.ReAct.Event{}` stream, forwarding a filtered subset to `Designer.Registry`, which broadcasts it like any other design event. The stream ends with `:request_completed`, `:request_failed` or `:request_cancelled`; then the Task calls `await/2` and exits.
+The design Task drives the agent with `ask_stream/3` and consumes its `%Jido.AI.Runtime.Event{}` stream, forwarding a filtered subset to `Designer.Registry` with a cast (so a slow Registry never blocks the stream). The Registry stores each event in the session's `messages` (without the encrypted `data.reasoning_details`), then broadcasts it unchanged. The stream ends with `:request_completed`, `:request_failed` or `:request_cancelled`; then the Task calls `await/2` and exits.
+
+Everything for a session goes out on `Designer.topic(id)` (`"design:<id>"`), always from the Registry, after the write:
+
+| Message | When |
+| --- | --- |
+| `{:design_event, id, event}` | every forwarded agent event, unchanged |
+| `{:design_checked, id, attempt}` | an attempt was recorded (`check_workflow`, or a failed `submit_workflow`); `attempt` is `%{spec, result, submitted?}` |
+| `{:design_ended, id, status}` | the session left `:running`: `:completed`, `:impossible` or `:failed`. Exactly once per session. |
+| `{:design_saved, id, name}` | `save_workflow` stored the workflow |
 
 | Event kind | UI |
 | --- | --- |
@@ -251,6 +267,7 @@ The design Task drives the agent with `ask_stream/3` and consumes its `%Jido.AI.
 | `:tool_completed` | the check result — trace and errors, shown in the timeline component |
 | `:request_failed` / `:request_cancelled` | the reason, if the session is still open |
 | `:llm_delta` | **dropped** — one message per token would flood `Designer.Registry` and the socket. A "thinking…" indicator instead. |
+| `:checkpoint`, `:keepalive` | **dropped** — runtime bookkeeping, nothing to show |
 
 Two kinds of event, two owners: **the stream is the narrative** (what the agent is doing, for the UI), **the session is the record** (checks spent, submitted workflow, outcome — written by `Designer`). The UI may show both; decisions are only ever made from the session.
 
@@ -259,7 +276,7 @@ Why not the alternatives:
 - **Jido signals** — jido_ai emits them, but the docs don't show subscribing to a running request's events through a signal bus, and it would be a second pub/sub beside Phoenix.PubSub.
 - **`Jido.AI.Observe` telemetry** — process-global handlers that detach on error; same reasons as for the executor.
 
-**Two servers, one direction.** `Designer.Registry` owns everything design-time; `Karakuri.Executor.Server` owns stored workflows and runs. The designer calls into the run-time side exactly once — `put_workflow` on Save. `Karakuri.Executor.Server` never references the designer, so the split is visible in the process tree as well as in the modules.
+**Two servers, one direction.** `Designer.Registry` owns everything design-time; `Karakuri.Executor.Server` owns stored workflows and runs. The designer calls into the run-time side exactly once — `add_workflow` on Save. `Karakuri.Executor.Server` never references the designer, so the split is visible in the process tree as well as in the modules.
 
 **The agent's job ends at submit.** Human review happens after the agent is gone; it does not wait for the click. A rejected workflow starts a new session (later: with the rejection reason as extra input).
 
@@ -303,5 +320,4 @@ Validates in phases — shape, tool resolution, params, refs, output — and col
 ## Open questions
 
 - What is the second demo?
-- What happens on a name collision when the designer proposes a workflow name that already exists?
 - Does the designer's dry run show in the UI timeline, or stay silent?

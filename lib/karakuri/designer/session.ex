@@ -4,9 +4,7 @@ defmodule Karakuri.Designer.Session do
 
   defstruct [
     :id,
-    # the task that runs the agent
-    :agent_task,
-    # pid for the running Jido agent
+    # pid for the running Jido agent (the agent task itself lives in the Registry)
     :agent_pid,
     # from the form
     :requirement,
@@ -20,10 +18,13 @@ defmodule Karakuri.Designer.Session do
     :reason,
     # from report_impossible
     :suggested_tools,
+    # the name it was saved under (save_workflow)
+    :saved_as,
     # :running | :completed | :impossible | :failed
     status: :running,
     checks_left: @check_budget,
-    # newest first: %{spec: String.t(), result: map()} where result is the Report map
+    # newest first: %{spec: String.t(), result: map(), submitted?: boolean()},
+    # where result is the Report map
     attempts: [],
     # events from the agent's stream
     messages: []

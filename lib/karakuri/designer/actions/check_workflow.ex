@@ -15,8 +15,10 @@ defmodule Karakuri.Designer.Actions.CheckWorkflow do
 
   @impl true
   def run(%{spec: spec}, %{session_id: session_id} = context) do
-    # Shows where jido_ai puts tool_context; needed for the real-model spike.
-    Logger.debug("check_workflow context: #{inspect(context)}")
+    Logger.debug(
+      "check_workflow context: #{inspect(Map.take(context, [:session_id, :agent_id]))}"
+    )
+
     Designer.check_workflow(session_id, spec, Map.get(context, :registry, Designer.Registry))
   end
 end

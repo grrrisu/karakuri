@@ -77,20 +77,40 @@ defmodule Mix.Tasks.Karakuri.Design do
     end
   end
 
+  @terminal_events [:request_completed, :request_failed, :request_cancelled]
+
+  # Waits for the session to end and for the agent's stream to finish, so the
+  # report has the final events and the token usage.
   defp design(requirement, sample) do
     {:ok, session} = Designer.start_session(requirement, sample)
-    ref = Process.monitor(session.agent_task.pid)
+    Phoenix.PubSub.subscribe(Karakuri.PubSub, Designer.topic(session.id))
 
-    receive do
-      {:DOWN, ^ref, :process, _pid, _reason} -> :ok
-    after
-      @timeout -> Mix.raise("the agent didn't finish within #{div(@timeout, 1000)} s")
-    end
+    # Anything that happened before the subscription is already in the session.
+    {:ok, current} = Registry.get_session(session.id)
+    stream_done? = Enum.any?(current.messages, &(&1.kind in @terminal_events))
+    await(session.id, current.status != :running, stream_done?)
 
-    # The task's result reaches the Registry before its :DOWN reaches us.
-    _ = :sys.get_state(Registry)
     {:ok, session} = Registry.get_session(session.id)
     session
+  end
+
+  defp await(_id, true = _ended?, true = _stream_done?), do: :ok
+
+  defp await(id, ended?, stream_done?) do
+    # Once the session has ended, a crashed agent sends no terminal event.
+    timeout = if ended?, do: 15_000, else: @timeout
+
+    receive do
+      {:design_ended, ^id, _status} -> await(id, true, stream_done?)
+      {:design_event, ^id, %{kind: kind}} when kind in @terminal_events -> await(id, ended?, true)
+      {:design_event, ^id, _event} -> await(id, ended?, stream_done?)
+      {:design_checked, ^id, _attempt} -> await(id, ended?, stream_done?)
+    after
+      timeout ->
+        if ended?,
+          do: :ok,
+          else: Mix.raise("the agent didn't finish within #{div(@timeout, 1000)} s")
+    end
   end
 
   defp dump(path, session) do
@@ -127,7 +147,7 @@ defmodule Mix.Tasks.Karakuri.Design do
     |> Enum.reverse()
     |> Enum.with_index(1)
     |> Enum.map(fn {attempt, n} ->
-      submitted = if attempt[:submitted], do: " (submitted)", else: ""
+      submitted = if attempt.submitted?, do: " (submitted)", else: ""
       "  #{n}. #{attempt_result(attempt.result)}#{submitted}"
     end)
   end

@@ -21,6 +21,14 @@ end
 # req_llm only loads `.env` itself; this also covers `.env.<env>` and the shell.
 config :req_llm, anthropic_api_key: env!("ANTHROPIC_API_KEY", :string, nil)
 
+# jido_ai signs ReAct checkpoint tokens with it. Without one it uses an ephemeral
+# secret (tokens die with the VM) and warns. Optional here, required in prod below.
+react_token_secret = env!("JIDO_REACT_TOKEN_SECRET", :string, nil)
+
+if react_token_secret do
+  config :jido_ai, react_token_secret: react_token_secret
+end
+
 # config/runtime.exs is executed for all environments, including
 # during releases. It is executed after compilation and before the
 # system starts, so it is typically used to load production configuration
@@ -67,6 +75,12 @@ if config_env() == :prod do
   # want to use a different value for prod and you most likely don't want
   # to check this value into version control, so we use an environment
   # variable instead.
+  react_token_secret ||
+    raise """
+    environment variable JIDO_REACT_TOKEN_SECRET is missing.
+    You can generate one by calling: mix phx.gen.secret
+    """
+
   secret_key_base =
     System.get_env("SECRET_KEY_BASE") ||
       raise """

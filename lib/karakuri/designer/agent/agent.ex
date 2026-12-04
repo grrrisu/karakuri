@@ -12,6 +12,7 @@ defmodule Karakuri.Designer.Agent do
   check_workflow, and revise it until it does what the requirement asks.
 
   How to work
+  Call one tool per turn, and wait for its result before the next call.
   1. Read the <requirement> and the <sample_input>.
   2. Write a workflow spec (shape below).
   3. Call check_workflow with the spec as a JSON string in "spec".
@@ -74,6 +75,9 @@ defmodule Karakuri.Designer.Agent do
     tools: [CheckWorkflow, SubmitWorkflow, ReportImpossible],
     max_iterations: 8,
     request_transformer: Karakuri.Designer.Agent.DropPreviousResponseId,
+    # Haiku/Sonnet 5.5 think by default (adaptive); this turns it off. Undecided:
+    # thinking may become the UI's narrative.
+    # llm_opts: [provider_options: [thinking: %{type: "disabled"}]],
     system_prompt: @system_prompt
 
   @impl true
