@@ -18,6 +18,9 @@ if config_env() == :dev do
   end
 end
 
+# req_llm only loads `.env` itself; this also covers `.env.<env>` and the shell.
+config :req_llm, anthropic_api_key: env!("ANTHROPIC_API_KEY", :string, nil)
+
 # config/runtime.exs is executed for all environments, including
 # during releases. It is executed after compilation and before the
 # system starts, so it is typically used to load production configuration
@@ -85,9 +88,6 @@ if config_env() == :prod do
       ip: {0, 0, 0, 0, 0, 0, 0, 0}
     ],
     secret_key_base: secret_key_base
-
-  config :req_llm,
-    anthropic_api_key: System.get_env("ANTHROPIC_API_KEY")
 
   # ## SSL Support
   #

@@ -3,9 +3,10 @@ defmodule Karakuri.Designer.Actions.SubmitWorkflow do
     name: "submit_workflow",
     description: """
     Submit your final workflow spec once a check passed and its output is the value
-    the requirement asks for. The spec is checked once more on the sample input,
-    without costing a check. If it passes, it is accepted and the session ends:
-    stop working. If not, you get the errors back and may continue.
+    the requirement asks for. The spec is checked once more on the sample input.
+    If it passes, it is accepted, costs nothing and the session ends: stop working.
+    If it fails, it costs a check like check_workflow and you get the errors back;
+    with no checks left, a failing submit ends the session as failed.
     """,
     schema: [
       spec: [type: :string, required: true, doc: "The final workflow spec as a JSON string."]

@@ -68,10 +68,23 @@ defmodule Karakuri.Designer.Agent do
 
   use Jido.AI.Agent,
     name: "designer_agent",
-    model: :fast,
+    # What :capable means is configured per environment (config :jido_ai, :model_aliases).
+    model: :capable,
     description: "Designer agent for creating workflows and tasks.",
     tools: [CheckWorkflow, SubmitWorkflow, ReportImpossible],
+    max_iterations: 8,
+    request_transformer: Karakuri.Designer.Agent.DropPreviousResponseId,
     system_prompt: @system_prompt
+
+  @impl true
+  def start_agent(id), do: Karakuri.Designer.Jido.start_agent(__MODULE__, id: id)
+
+  # `{:error, :not_found}` when the agent is already gone; doesn't raise.
+  @impl true
+  def stop_agent(pid), do: Karakuri.Designer.Jido.stop_agent(pid)
+
+  @doc "The model alias the agent uses; must match `model:` above."
+  def model, do: :capable
 
   @impl true
   def mocked?(), do: false

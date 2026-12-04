@@ -108,7 +108,7 @@ Two layers with a hard line between them.
 | `{:error, {:invalid, [message]}}` | the compiler rejected it |
 | `{:error, {:dry_run_failed, %Execution{}}}` | compiled, but a step failed on the sample |
 
-Plus a pure `feedback(error) :: String.t()` that renders an error for the model. Both are testable with fixtures and no network.
+`Designer.Report` turns these results into the JSON-shaped maps the agent reads (truncated outputs, errors rendered as strings). Both are testable with fixtures and no network.
 
 `run/2` knows nothing about sessions, budgets or the model.
 
@@ -159,7 +159,9 @@ The catalog and the spec rules go into the system prompt rather than a `list_too
 
 **What the agent never gets:** the sample as a parameter (it comes from the session — otherwise the agent can make a check pass by testing against easier input), saving or running a stored workflow, or any tool with side effects beyond the dry run.
 
-**Limits are ours, not Jido's.** `Designer` counts checks per session and answers `{ok: false, error: "check budget exhausted"}` after N (start with 5). Jido's iteration limit is a backstop, not the budget.
+**Limits are ours, not Jido's.** `Designer` counts checks per session and answers `{status: "refused", reason: "check budget exhausted (3 of 3 used)"}` after N, where N is `Session.check_budget/0`, currently 3. Jido's iteration limit is a backstop, not the budget.
+
+**Submit is not a free check.** A passing `submit_workflow` costs nothing and completes the session, even with no checks left (the last check may have passed). A failing submit spends a check and is recorded as an attempt (`submitted: true`), like `check_workflow`. A failing submit with no checks left ends the session as failed.
 
 ### How a tool call works (jido_ai 2.4)
 

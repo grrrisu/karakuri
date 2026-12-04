@@ -52,6 +52,7 @@ defmodule Karakuri.Designer.RegistryTest do
       assert stored.checks_left == Session.check_budget() - 2
       assert stored.agent_task == nil
 
+      # The mock also emits two :llm_delta events; they are not stored.
       assert Enum.map(stored.messages, & &1.kind) == [
                :request_started,
                :llm_started,

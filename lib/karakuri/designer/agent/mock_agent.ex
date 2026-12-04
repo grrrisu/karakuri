@@ -54,6 +54,9 @@ defmodule Karakuri.Designer.Agent.MockAgent do
         llm_call_id: "mock-call-1",
         data: %{model: "mock:model", message_count: 2, call_id: "mock-call-1"}
       },
+      # Per-token events, as a streaming model sends them. AgentTask drops them.
+      %{kind: :llm_delta, data: %{chunk_type: :content, delta: "Done", model: "mock:model"}},
+      %{kind: :llm_delta, data: %{chunk_type: :content, delta: ".", model: "mock:model"}},
       %{
         kind: :request_completed,
         data: %{
@@ -76,6 +79,13 @@ defmodule Karakuri.Designer.Agent.MockAgent do
       delay -> {:ok, @result}
     end
   end
+
+  # The mock has no agent process; AgentTask doesn't call these for a mocked agent.
+  @impl true
+  def start_agent(_id), do: {:ok, self()}
+
+  @impl true
+  def stop_agent(_pid), do: :ok
 
   @impl true
   def mocked?(), do: true

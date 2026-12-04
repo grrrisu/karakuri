@@ -125,10 +125,13 @@ defmodule Karakuri.Designer.Registry do
     end
   end
 
-  defp end_agent_task(%Session{status: :running} = session, reason),
-    do: %{session | agent_task: nil, status: :failed, reason: reason}
+  defp end_agent_task(session, reason) do
+    session = %{AgentTask.stop_agent(session) | agent_task: nil}
 
-  defp end_agent_task(session, _reason), do: %{session | agent_task: nil}
+    if session.status == :running,
+      do: %{session | status: :failed, reason: reason},
+      else: session
+  end
 
   defp apply_changes(session, fun) when is_function(fun, 1) do
     case fun.(session) do
@@ -149,9 +152,9 @@ defmodule Karakuri.Designer.Registry do
   end
 
   defp shutdown_session_tasks(sessions) do
-    Enum.each(sessions, fn
-      {_id, %Session{agent_task: %Task{} = task}} -> Task.shutdown(task, :brutal_kill)
-      _entry -> :ok
+    Enum.each(sessions, fn {_id, session} ->
+      if session.agent_task, do: Task.shutdown(session.agent_task, :brutal_kill)
+      AgentTask.stop_agent(session)
     end)
   end
 end

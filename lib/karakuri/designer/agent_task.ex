@@ -1,7 +1,10 @@
 defmodule Karakuri.Designer.AgentTask do
-  alias Karakuri.Designer.Agent, as: DesignerAgent
-  alias Karakuri.Designer.Jido
   alias Karakuri.Designer.Registry
+  alias Karakuri.Designer.Session
+
+  # Per-token events (one per streamed chunk): too many to store. See
+  # Jido.AI.Runtime.Event; thinking and tool-name chunks are :llm_delta too.
+  @dropped_events [:llm_delta]
 
   @doc """
   Starts the agent and the task that drives it. The task's result goes to
@@ -33,12 +36,21 @@ defmodule Karakuri.Designer.AgentTask do
     if agent_module().mocked?() do
       {:ok, %{session | agent_pid: self()}}
     else
-      agent_id = "designer-#{System.unique_integer([:positive])}"
-
-      with {:ok, pid} <- Jido.start_agent(DesignerAgent, id: agent_id) do
+      with {:ok, pid} <- agent_module().start_agent(session.id) do
         {:ok, %{session | agent_pid: pid}}
       end
     end
+  end
+
+  @doc """
+  Stops the session's agent, if there is one, and clears `agent_pid`. An agent
+  that is already gone is fine.
+  """
+  def stop_agent(%Session{agent_pid: nil} = session), do: session
+
+  def stop_agent(session) do
+    unless agent_module().mocked?(), do: agent_module().stop_agent(session.agent_pid)
+    %{session | agent_pid: nil}
   end
 
   def ask_stream(session, registry) do
@@ -48,7 +60,9 @@ defmodule Karakuri.Designer.AgentTask do
   end
 
   defp append_events(registry, session_id, events) do
-    Enum.each(events, fn event ->
+    events
+    |> Stream.reject(&(&1.kind in @dropped_events))
+    |> Enum.each(fn event ->
       safe_get_and_update(registry, session_id, fn stored ->
         %{stored | messages: stored.messages ++ [event]}
       end)

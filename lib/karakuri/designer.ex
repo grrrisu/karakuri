@@ -65,7 +65,11 @@ defmodule Karakuri.Designer do
     end
   end
 
-  @doc "The gate: re-runs `spec` and completes the session only if it passes."
+  @doc """
+  The gate: re-runs `spec` and completes the session if it passes. A passing submit
+  is free, even with no checks left. A failing one spends a check like
+  `check_workflow`; with none left, it ends the session as failed.
+  """
   def submit_workflow(session_id, spec, registry \\ Registry) do
     with {:ok, session} <- Registry.get_session(registry, session_id),
          :ok <- running(session) do
@@ -78,11 +82,32 @@ defmodule Karakuri.Designer do
           |> accepted()
 
         result ->
-          {:ok, result |> Report.check(session.checks_left) |> Map.put(:accepted, false)}
+          registry
+          |> update_running(session_id, &failed_submit(&1, spec, result))
+          |> case do
+            {:ok, %Session{status: :failed}} ->
+              refused_as_report(budget_exhausted(), accepted: false)
+
+            {:ok, updated} ->
+              {:ok, Map.put(hd(updated.attempts).result, :accepted, false)}
+
+            error ->
+              refused_as_report(error, accepted: false)
+          end
       end
     else
       error -> refused_as_report(error, accepted: false)
     end
+  end
+
+  defp failed_submit(session, spec, result) do
+    checks_left = max(session.checks_left - 1, 0)
+    attempt = %{spec: spec, result: Report.check(result, checks_left), submitted: true}
+    updated = %{session | checks_left: checks_left, attempts: [attempt | session.attempts]}
+
+    if session.checks_left == 0,
+      do: %{updated | status: :failed, reason: "check budget exhausted"},
+      else: updated
   end
 
   @doc "Ends the session as impossible."
@@ -107,12 +132,14 @@ defmodule Karakuri.Designer do
   defp accepted({:ok, _session}), do: {:ok, %{accepted: true}}
   defp accepted(error), do: refused_as_report(error, accepted: false)
 
-  defp spend_check(%Session{checks_left: 0}) do
+  defp spend_check(%Session{checks_left: 0}), do: budget_exhausted()
+
+  defp spend_check(session), do: %{session | checks_left: session.checks_left - 1}
+
+  defp budget_exhausted do
     budget = Session.check_budget()
     {:error, {:refused, "check budget exhausted (#{budget} of #{budget} used)"}}
   end
-
-  defp spend_check(session), do: %{session | checks_left: session.checks_left - 1}
 
   defp refused_as_report(error, extra \\ [])
 

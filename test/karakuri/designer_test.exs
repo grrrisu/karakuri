@@ -92,17 +92,54 @@ defmodule Karakuri.DesignerTest do
   end
 
   describe "submit_workflow/3" do
-    test "a failing spec is not accepted and the session keeps running", %{registry: registry} do
-      assert {:ok, %{accepted: false, status: "failed", checks_left: 3}} =
+    test "a failing submit spends a check and records the attempt", %{registry: registry} do
+      assert {:ok, %{accepted: false, status: "failed", checks_left: 2}} =
                Designer.submit_workflow(@session_id, @failing_spec, registry)
 
-      assert {:ok, %{accepted: false, status: "invalid"}} =
+      assert {:ok, %{accepted: false, status: "invalid", checks_left: 1}} =
                Designer.submit_workflow(@session_id, @invalid_spec, registry)
 
       session = session(registry)
       assert session.status == :running
       assert session.workflow == nil
-      assert session.checks_left == 3
+      assert session.checks_left == 1
+
+      assert [
+               %{spec: @invalid_spec, submitted: true, result: %{status: "invalid"}},
+               %{spec: @failing_spec, submitted: true, result: %{status: "failed"}}
+             ] = session.attempts
+    end
+
+    test "a failing submit with no checks left fails the session", %{registry: registry} do
+      for _ <- 1..3, do: Designer.check_workflow(@session_id, @failing_spec, registry)
+
+      assert {:ok,
+              %{
+                status: "refused",
+                reason: "check budget exhausted (3 of 3 used)",
+                accepted: false
+              }} = Designer.submit_workflow(@session_id, @failing_spec, registry)
+
+      session = session(registry)
+      assert session.status == :failed
+      assert session.reason == "check budget exhausted"
+      assert [%{submitted: true} | _] = session.attempts
+    end
+
+    test "a passing submit is free, even with no checks left", %{registry: registry} do
+      Designer.check_workflow(@session_id, @invalid_spec, registry)
+      Designer.check_workflow(@session_id, @failing_spec, registry)
+
+      assert {:ok, %{status: "passed", checks_left: 0}} =
+               Designer.check_workflow(@session_id, @valid_spec, registry)
+
+      assert {:ok, %{accepted: true}} =
+               Designer.submit_workflow(@session_id, @valid_spec, registry)
+
+      session = session(registry)
+      assert session.status == :completed
+      assert session.checks_left == 0
+      assert length(session.attempts) == 3
     end
 
     test "a passing spec completes the session", %{registry: registry} do
