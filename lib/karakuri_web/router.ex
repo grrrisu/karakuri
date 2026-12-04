@@ -26,6 +26,13 @@ defmodule KarakuriWeb.Router do
     live "/workflows/:workflow", WorkflowLive.Show
   end
 
+  # Inbound callbacks for the executor's callback@1 tool
+  scope "/callbacks", KarakuriWeb do
+    pipe_through :api
+
+    post "/:key", CallbackController, :create
+  end
+
   # Mocks of external APIs that workflows can call
   scope "/api", KarakuriWeb.Api do
     pipe_through [:api, :api_auth]

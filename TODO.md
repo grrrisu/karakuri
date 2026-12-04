@@ -38,6 +38,8 @@ Last reviewed against `designer-flow` @ `7d81a36` on 2026-10-20. Concept lives i
 
 **7. Mock agent: how to simulate tool calls.** Proposal in KARAKURI.md › The mock agent: a scripted agent whose tool calls really call `Designer` functions, emitting events around them through a lazy stream. Can be built before the spike; the spike only replaces the guessed event `data` shapes.
 
+**8. Domain tools: composite definition or Elixir?** Since 2026-12-04 both exist side by side with the same input and output: `attenuation_composite@1` (a workflow definition of `template@1`/`http@1`/`json@1`/`callback@1`, run by `Tool.Composite`) and `attenuation_elixir@1` (a `with` chain calling the same tools). Keep both until it's clear where it goes. Composite: the next domain tool is data, and could come from JSON once the compiler exists, or from the designer. Elixir: shorter, can compute, and custom steps in between (retry on "already running", polling fallback when no callback, pre/post comparison) are plain code. Either way the inner steps are invisible in the execution today; a trace inside the step record would fix that for both without breaking the one-to-one step rule.
+
 ## Next — in order
 
 1. **Get `mix test` green** — fix `designer_test.exs` (D1). Needs Postgres running.
@@ -125,7 +127,7 @@ Last reviewed against `designer-flow` @ `7d81a36` on 2026-10-20. Concept lives i
 - **W1. `Show` only updates after *you* click Start.** The notify guard matches `@workflow_name`, which only `start_workflow` assigns. Match `@workflow.name`.
 - **W2. `Atom.to_string(workflow.input)`** in `handle_event` and `input_form/1`, plus atom-keyed args. Breaks when the compiler produces string arg names.
 - **W3. `inspect(@execution_step)`** renders the whole struct. Show the output fields.
-- **W4. Unknown workflow URL** → `@workflow` is nil → render crashes.
+- ~~**W4.**~~ fixed: redirects to `/workflows` with a flash. **W4. Unknown workflow URL** → `@workflow` is nil → render crashes.
 - **W5. Cosmetic:** `flash_notfication`; `dbg` in the catch-all `handle_info`; `tabindex="2  "`.
 
 ### Tests

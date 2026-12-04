@@ -22,7 +22,162 @@ defmodule Karakuri.Toolbox do
           tool: "regex@1",
           input: %{text: "{args.text}", pattern: "Total:\\s*([0-9.,]+)"}
         }
-      }
+      },
+      %{
+        key: "http@1",
+        description:
+          "HTTP client. Sends one request and returns the response body as a string. A non-2xx status fails the step.",
+        input: [
+          url: [type: :string, required: true, doc: "Full URL including query string."],
+          method: [
+            type: :string,
+            required: false,
+            doc: "GET (default), POST, PUT, PATCH or DELETE."
+          ],
+          body: [
+            type: :any,
+            required: false,
+            doc: "Request body: a JSON string or a JSON object. Sent as application/json."
+          ],
+          auth: [
+            type: :string,
+            required: false,
+            doc:
+              "Name of configured credentials, e.g. \"oma\". Never put secrets in the workflow."
+          ]
+        ],
+        output: %{
+          status: [type: :integer, doc: "HTTP status code."],
+          body: [type: :string, doc: "Response body as a string."]
+        },
+        example: %{
+          name: "start_measurement",
+          tool: "http@1",
+          input: %{
+            method: "POST",
+            url: "http://localhost:4000/api/optical_level_measurements",
+            body: ["args", "request"],
+            auth: "oma"
+          }
+        }
+      },
+      %{
+        key: "json@1",
+        description: "Reads one or more values out of JSON.",
+        input: [
+          json: [
+            type: :any,
+            required: true,
+            doc: "A JSON string, or a JSON object/array such as a callback's params."
+          ],
+          paths: [
+            type: :string,
+            required: true,
+            doc:
+              "One path, or several separated by commas. Dot-separated: keys select from objects, numbers index arrays, * takes every array element. E.g. \"a.items.0.id, a.items.*.name\"."
+          ]
+        ],
+        output: %{
+          value: [type: :any, doc: "Value at the first path."],
+          values: [type: :list, doc: "Values at all paths, in order."]
+        },
+        example: %{
+          name: "measurement_id",
+          tool: "json@1",
+          input: %{
+            json: ["ref", "start_measurement", "body"],
+            paths: "optical_level_measurement_id"
+          }
+        }
+      },
+      %{
+        key: "callback@1",
+        description:
+          "Waits for an inbound request to /callbacks/<key> on this server and returns its params. Pass http://localhost:4000/callbacks/<key> as the callback URL to the service in an earlier step; a callback that arrives before this step starts is kept.",
+        input: [
+          key: [type: :string, required: true, doc: "Callback key, the last segment of the URL."],
+          timeout: [
+            type: :integer,
+            required: false,
+            doc: "Milliseconds to wait, default 60000, at most 600000."
+          ]
+        ],
+        output: %{params: [type: :map, doc: "Query and body params of the callback request."]},
+        example: %{
+          name: "measurement_done",
+          tool: "callback@1",
+          input: %{key: "oma", timeout: 120_000}
+        }
+      },
+      %{
+        key: "template@1",
+        description:
+          "Builds a string, e.g. a URL or a JSON request body, by filling the placeholders {a} to {e} in a template with values. Nothing else in the template is special, so JSON braces need no escaping.",
+        input:
+          [
+            template: [
+              type: :string,
+              required: true,
+              doc: "Text with placeholders {a} to {e}. Every placeholder used needs its value."
+            ],
+            encoding: [
+              type: :string,
+              required: false,
+              doc:
+                "How values are inserted: \"text\" (default; objects and arrays as JSON), \"json\" (every value JSON-encoded, strings quoted and escaped: {\"device\": {a}}) or \"url\" (percent-encoded)."
+            ]
+          ] ++
+            for(
+              name <- [:a, :b, :c, :d, :e],
+              do: {name, [type: :any, required: false, doc: "Value for {#{name}}."]}
+            ),
+        output: %{text: [type: :string, doc: "The filled-in template."]},
+        example: %{
+          name: "details_url",
+          tool: "template@1",
+          input: %{
+            template: "http://localhost:4000/api/optical_level_measurements/{a}",
+            a: ["ref", "measurement_id", "value"]
+          }
+        }
+      },
+      attenuation_entry(
+        "attenuation_composite@1",
+        "Built from http@1, json@1, template@1 and callback@1."
+      ),
+      attenuation_entry("attenuation_elixir@1", "Written in Elixir.")
     ]
+  end
+
+  # the two attenuation tools are interchangeable implementations, compared side by side
+  defp attenuation_entry(key, implementation) do
+    %{
+      key: key,
+      description:
+        "Optical level measurement of one port through the OMA Attenuation API. Requests the measurement, waits for its callback and returns the levels of both site ends. " <>
+          implementation,
+      input: [
+        device: [type: :string, required: true, doc: "Access device, e.g. \"ipd-504\"."],
+        port: [type: :string, required: true, doc: "Access interface, e.g. \"2\"."]
+      ],
+      output: %{
+        measurement_id: [type: :integer, doc: "Id of the measurement."],
+        results: [
+          type: :list,
+          doc:
+            "One object per site end: site_end, device, port, sfp_type, tx, rx, tx_range_valid, rx_range_valid, status_message, min/max tx/rx."
+        ],
+        rx: [type: :list, doc: "Rx level per site end, e.g. [\"-13.11\", \"-10.68\"]."],
+        status_messages: [
+          type: :list,
+          doc: "Status per site end, e.g. [\"OK\", \"Rx level out of range\"]."
+        ]
+      },
+      example: %{
+        name: "measure",
+        tool: key,
+        input: %{device: ["ref", "device", "value"], port: ["ref", "port", "value"]}
+      }
+    }
   end
 end

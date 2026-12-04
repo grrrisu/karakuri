@@ -13,10 +13,17 @@ defmodule KarakuriWeb.WorkflowLive.Show do
   end
 
   def handle_params(params, _uri, socket) do
-    socket =
-      assign_workflow_and_its_lastest_execution(socket, params["workflow"])
+    socket = assign_workflow_and_its_lastest_execution(socket, params["workflow"])
 
-    {:noreply, socket}
+    # workflows live in memory, so a saved workflow's URL is gone after a restart
+    if socket.assigns.workflow do
+      {:noreply, socket}
+    else
+      {:noreply,
+       socket
+       |> put_flash(:error, "Workflow #{params["workflow"]} not found")
+       |> push_navigate(to: ~p"/workflows")}
+    end
   end
 
   def handle_event("reset", _params, socket) do
@@ -87,12 +94,15 @@ defmodule KarakuriWeb.WorkflowLive.Show do
         </:workflow_input>
         <:workflow_output :let={result}>
           <label class="text-gray-500">Result:</label>
-          <span>{result}</span>
+          <span>{format_result(result)}</span>
         </:workflow_output>
       </.workflow_steps>
     </Layouts.app>
     """
   end
+
+  defp format_result(result) when is_binary(result) or is_nil(result), do: result
+  defp format_result(result), do: Jason.encode!(result)
 
   def input_form(assigns) do
     key = (assigns.workflow.input || :input) |> Atom.to_string()

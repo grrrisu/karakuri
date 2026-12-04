@@ -37,6 +37,17 @@ config :phoenix_live_view,
 # Basic auth for the mock APIs under /api
 config :karakuri, :api_basic_auth, username: "karakuri", password: "karakuri"
 
+# Credentials the http@1 tool can use by name; workflows never carry secrets
+config :karakuri, Karakuri.Executor.Tool.Http,
+  credentials: %{"oma" => {:basic, "karakuri:karakuri"}}
+
+# The OMA Attenuation API the attenuation tools call (the mock on this server)
+config :karakuri, :attenuation,
+  api_url: "http://localhost:4000/api",
+  callback_url: "http://localhost:4000/callbacks",
+  auth: "oma",
+  timeout: 120_000
+
 config :karakuri, Karakuri.Mailer, adapter: Swoosh.Adapters.Local
 
 # Configure esbuild (the version is required)
