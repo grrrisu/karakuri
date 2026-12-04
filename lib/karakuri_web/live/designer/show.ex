@@ -217,15 +217,17 @@ defmodule KarakuriWeb.DesignerLive.Show do
   defp review(assigns) do
     ~H"""
     <section id="design-review" class="space-y-4">
-      <h2 class="text-xl font-semibold">Extracted values</h2>
+      <h2 class="text-xl font-semibold">Dry run on your sample</h2>
       <p class="text-base-content/70">
-        Check that these are the values you expect — a pattern can match the wrong text and still pass.
+        Check what each step did and that the result is what you asked for. A workflow can pass
+        every automatic check and still do the wrong thing.
       </p>
+      <.dry_run_notes tools={workflow_tools(@session.workflow)} />
 
       <.workflow_steps workflow_steps={@session.workflow.steps} execution={@session.execution}>
         <:workflow_input>
           <p class="text-sm">
-            Sample: <span class="font-mono text-base-content/70">{@preview}</span>
+            Sample input: <span class="font-mono text-base-content/70">{@preview}</span>
           </p>
         </:workflow_input>
         <:workflow_output :let={result}>

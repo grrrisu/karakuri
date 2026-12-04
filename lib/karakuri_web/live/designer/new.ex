@@ -22,7 +22,7 @@ defmodule KarakuriWeb.DesignerLive.New do
   @impl true
   def handle_event("start", %{"design" => params}, socket) do
     requirement = params |> Map.get("requirement", "") |> String.trim()
-    # Kept as typed: whitespace in the sample can matter to a pattern.
+    # Kept as typed: whitespace in the sample can matter to a step.
     sample = Map.get(params, "sample", "")
 
     case blank_errors(requirement, sample) do
@@ -55,17 +55,18 @@ defmodule KarakuriWeb.DesignerLive.New do
     <Layouts.app flash={@flash}>
       <.main_title>Design a workflow</.main_title>
       <p class="mb-6 max-w-3xl text-base-content/70">
-        Describe what to extract and paste an example. An agent designs the workflow and
-        tests it on your example; you check the extracted values before saving it.
+        Describe what the workflow should do and paste a sample input. An agent builds it
+        from the available tools and tests it on your sample; you review what each step
+        did before saving it.
       </p>
 
       <.form for={@form} id="design-form" phx-submit="start" class="max-w-3xl">
         <.input
           field={@form[:requirement]}
           type="textarea"
-          label="What should the workflow extract?"
+          label="What should the workflow do?"
           rows="3"
-          placeholder="Extract the invoice total."
+          placeholder="Measure the optical levels of the given port and return the rx levels with their status."
         />
         <.input
           field={@form[:sample]}
@@ -75,7 +76,8 @@ defmodule KarakuriWeb.DesignerLive.New do
           class="w-full textarea font-mono text-sm"
         />
         <p class="-mt-1 mb-4 text-sm text-base-content/60">
-          The agent sees this text to design the workflow and tests it on it.
+          Text, or JSON such as {~s({"device": "ipd-504", "port": "2"})}. The agent designs
+          the workflow for input like this and tests it on it.
         </p>
         <.button id="start-design" variant="primary" phx-disable-with="Starting…">
           <.icon name="hero-sparkles" class="size-4" /> Design it

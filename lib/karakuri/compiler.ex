@@ -12,19 +12,42 @@ defmodule Karakuri.Compiler do
   alias Karakuri.Toolbox
 
   @workflow_keys ~w(input name output steps)
+
+  # The param and output types a catalog entry may use, with how a message names them.
+  @types %{
+    string: "a string",
+    integer: "an integer",
+    number: "a number",
+    boolean: "a boolean",
+    map: "an object",
+    list: "an array",
+    any: "any value"
+  }
   @step_keys ~w(input name tool)
 
-  @spec compile(String.t() | map()) :: {:ok, Workflow.t()} | {:error, [String.t()]}
-  def compile(json) when is_binary(json) do
+  @doc "The types a catalog entry may declare for params and output fields."
+  def types, do: Map.keys(@types)
+
+  @doc """
+  Options:
+
+    * `:catalog` - the tool entries to resolve against, default `Toolbox.catalog/0`
+  """
+  @spec compile(String.t() | map(), keyword()) :: {:ok, Workflow.t()} | {:error, [String.t()]}
+  def compile(spec, opts \\ [])
+
+  def compile(json, opts) when is_binary(json) do
     case Jason.decode(json) do
-      {:ok, spec} -> compile(spec)
+      {:ok, spec} -> compile(spec, opts)
       {:error, error} -> {:error, ["workflow: invalid JSON: #{Exception.message(error)}"]}
     end
   end
 
-  def compile(spec) when is_map(spec) do
+  def compile(spec, opts) when is_map(spec) do
+    catalog = Keyword.get_lazy(opts, :catalog, &Toolbox.catalog/0)
+
     with :ok <- check_shape(spec),
-         {:ok, tools} <- resolve_tools(spec["steps"]),
+         {:ok, tools} <- resolve_tools(spec["steps"], catalog),
          {:ok, params} <- check_params(spec["steps"], tools),
          {:ok, steps} <- compile_refs(spec, tools, params),
          {:ok, output} <- compile_output(spec, tools) do
@@ -32,7 +55,7 @@ defmodule Karakuri.Compiler do
     end
   end
 
-  def compile(_spec), do: {:error, ["workflow: must be a JSON object"]}
+  def compile(_spec, _opts), do: {:error, ["workflow: must be a JSON object"]}
 
   # Phase 1: shape
 
@@ -101,15 +124,15 @@ defmodule Karakuri.Compiler do
 
   # Phase 2: tool resolution
 
-  defp resolve_tools(steps) do
+  defp resolve_tools(steps, catalog) do
     steps
     |> Enum.map(fn step ->
-      case Toolbox.fetch_tool(step["tool"]) do
-        {:ok, entry} ->
+      case Enum.find(catalog, &(&1.key == step["tool"])) do
+        %{} = entry ->
           {:ok, entry}
 
-        :error ->
-          available = Enum.join(Toolbox.tool_keys(), ", ")
+        nil ->
+          available = Enum.map_join(catalog, ", ", & &1.key)
 
           {:error,
            [~s|#{step_prefix(step)}: unknown tool "#{step["tool"]}" (available: #{available})|]}
@@ -149,9 +172,9 @@ defmodule Karakuri.Compiler do
 
     type_errors =
       for {name, value} <- params,
-          type = entry.input[catalog_keys[name]][:type],
-          not ref?(value) and not type_ok?(type, value),
-          do: ~s|#{prefix}: param "#{name}" must be #{type_name(type)}|
+          not ref?(value),
+          error = type_error(entry.input[catalog_keys[name]][:type], value),
+          do: ~s|#{prefix}: param "#{name}" #{error}|
 
     case unknown_errors ++ missing_errors ++ type_errors do
       [] -> {:ok, Enum.map(params, fn {name, value} -> {catalog_keys[name], value} end)}
@@ -159,9 +182,23 @@ defmodule Karakuri.Compiler do
     end
   end
 
-  defp type_ok?(:string, value), do: is_binary(value)
+  # `nil` when `value` fits `type`. A type the compiler doesn't know is a catalog
+  # bug, reported instead of crashing.
+  defp type_error(type, value) do
+    cond do
+      not Map.has_key?(@types, type) -> "has an unsupported type in the catalog"
+      type_ok?(type, value) -> nil
+      true -> "must be #{@types[type]}"
+    end
+  end
 
-  defp type_name(:string), do: "a string"
+  defp type_ok?(:string, value), do: is_binary(value)
+  defp type_ok?(:integer, value), do: is_integer(value)
+  defp type_ok?(:number, value), do: is_number(value)
+  defp type_ok?(:boolean, value), do: is_boolean(value)
+  defp type_ok?(:map, value), do: is_map(value)
+  defp type_ok?(:list, value), do: is_list(value)
+  defp type_ok?(:any, _value), do: true
 
   # Phase 4: refs in step inputs. A step only sees the steps before it.
 

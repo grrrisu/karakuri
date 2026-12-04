@@ -1,6 +1,6 @@
 # Karakuri
 
-Concept. Last updated 2026-10-19. Work items — bugs, next steps, open decisions — live in [TODO.md](TODO.md).
+Concept. Last updated 2026-12-04. Work items — bugs, next steps, open decisions — live in [TODO.md](TODO.md).
 
 ## Idea
 
@@ -28,7 +28,7 @@ If that works convincingly, it's worth following up. Anything not needed for tha
 ## Demo
 
 1. **`extract_number`, designed in the browser** — regex steps only. On `/designer`, describe what to extract ("Extract the number from the text.") and paste a sample. The session page shows the agent working live: its drafts, each check's result, its reasoning (collapsed). When it submits, the page shows the extracted values from the dry run; check them, name the workflow and Save. Open it under `/workflows/<name>` and run it on a different text. Unset the API key, restart, run it again: it still works — the designer is gone, the workflow isn't.
-2. *To be defined.*
+2. **Measure optical levels, against the mock OMA Attenuation API.** On `/designer`, ask "Measure the optical levels of the given port and return the rx levels with their status." with the sample `{"device": "ipd-504", "port": "2"}`. The agent picks `attenuation_composite@1` (or, with `--generic-only` in `mix karakuri.design`, wires `uuid@1` → `template@1` → `http@1` → `callback@1` → `json@1` → `http@1` → `json@1` itself). Every check really POSTs a measurement to the mock API on this server and waits for its callback, about 3 s. The review says so: "This dry run called external systems: …" and "Results will differ between runs." Save it, and run it under `/workflows/<name>` with another port.
 
 ## Architecture
 
@@ -76,7 +76,7 @@ One Elixir/Phoenix application. The separation is architectural, not deployment:
 | `["args", "text"]` | `{:args, "text"}` | the workflow's input |
 | `["ref", "find_total", "match"]` | `{:ref, "find_total", :match}` | an output field of an *earlier* step |
 
-Any other value is a literal. A list-typed param whose literal value starts with `"args"` or `"ref"` would be ambiguous; no catalog tool has a list param today, and the compiler should reject such a tool entry if one appears.
+Any other value is a literal. A literal list that starts with `"args"` or `"ref"` is always read as a ref, also for `:list` and `:any` params (decided 2026-12-04). Instead of rejecting such tools, the agent's prompt says a literal list must never start with `"args"` or `"ref"`; the compiler reports one as a malformed ref.
 
 ```json
 {
@@ -90,7 +90,18 @@ Any other value is a literal. A list-typed param whose literal value starts with
 }
 ```
 
-**Tools** take a map and return `{:ok, map}` with named fields, or `{:error, reason}` for expected failures. Inputs and outputs are JSON-serializable. Each tool declares whether it is deterministic.
+**Tools** take a map and return `{:ok, map}` with named fields, or `{:error, reason}` for expected failures. Inputs and outputs are JSON-serializable.
+
+Each catalog entry declares two flags (decided 2026-12-04):
+
+| Flag | True for | Means |
+| --- | --- | --- |
+| `deterministic?` | `regex@1`, `json@1`, `template@1` | the same input always gives the same output |
+| `side_effects?` | `http@1` (a POST may change things), `callback@1` (consumes a callback), both attenuation tools | running it changes or consumes something outside the run |
+
+`uuid@1` is neither: not deterministic, no side effects. Today only the agent's prompt and the review page read the flags.
+
+**Callback keys come from `uuid@1`.** A workflow builds its callback URL from a fresh UUID and waits on the same key, so concurrent runs of one workflow never take each other's callback.
 
 **Names.** Names the model supplies (workflow, step, arg names) stay strings. Names from the catalog (tool keys, param and output fields) may be atoms. Never `String.to_atom` on model output.
 
@@ -104,7 +115,7 @@ Two layers with a hard line between them.
 
 | Result | Means |
 | --- | --- |
-| `{:ok, %Workflow{}, %Execution{}}` | compiles, dry run completed. The execution carries the extracted values for review. |
+| `{:ok, %Workflow{}, %Execution{}}` | compiles, dry run completed. The execution carries each step's output and the result for review. |
 | `{:error, {:invalid, [message]}}` | the compiler rejected it |
 | `{:error, {:dry_run_failed, %Execution{}}}` | compiled, but a step failed on the sample |
 
@@ -153,11 +164,17 @@ Karakuri.Designer.Actions.*          one Jido.Action per agent-facing function, 
 
 The catalog and the spec rules go into the system prompt rather than a `list_tools` tool: the agent needs them every time, and a lookup tool costs a round trip. Revisit when the catalog grows.
 
+**The prompt is generated at runtime.** `Designer.Agent.system_prompt/0` is the hand-written instructions plus `Designer.Prompt.tools/0` (every agent-visible catalog entry: params, output, flags, example step) and `Designer.Prompt.apis/0` (the API reference for the generic tools, `priv/designer/apis/*.md` with URLs and the credentials' *name* filled from config, never the credentials). jido_ai only takes a compile-time `system_prompt:`, so `Designer.Agent.RequestTransformer` puts the generated prompt in place of the system message on every LLM request; config and hidden tools apply without recompiling.
+
 **The agent names the input, our code binds it.** The spec declares the arg name (`"input": "invoice_text"`); `Designer.run/2` runs the dry run with `%{workflow.input => session.sample}`. Whatever the name, the value is always the user's sample.
 
 *Several inputs (post-PoC):* samples get ids in the session and appear in the prompt as `<sample id="s1" label="…">…</sample>`. The spec maps names to sample ids — `"inputs": [{"name": "invoice", "sample": "s1"}, …]` — so the agent references samples, never supplies them; `run/2` binds `%{name => session.samples[id]}`. The compiler checks every id exists and every sample is used once. The mapping doubles as the version's fixture.
 
 **What the agent never gets:** the sample as a parameter (it comes from the session — otherwise the agent can make a check pass by testing against easier input), saving or running a stored workflow, or any tool with side effects beyond the dry run.
+
+**The dry run is real** (decided 2026-12-04). A check runs every step for real, side effects included: a check of an OMA workflow POSTs a measurement and waits for its callback. Nothing is stubbed. Against the mock API that is harmless; before a real API is reachable, the `side_effects?` flag is where a stub or a refusal would hook in. The prompt tells the agent that such steps run for real and not to check more often than needed; the review page and each attempt in the timeline list the tools that called external systems, and say when results will differ between runs. The agent's tool timeout is 90 s (jido_ai's `tool_timeout_ms`, default 15 s), and a dry run that is killed leaves no callback waiter behind: `Executor.Callbacks` monitors waiters and drops them on `:DOWN`.
+
+**Which tools the agent sees** (decision 8, for the agent, 2026-12-04): the agent's catalog (`Designer.Prompt.catalog/0`) lists `attenuation_composite@1` and hides `attenuation_elixir@1` (`designer?: false`). Both keep working in hand-built workflows, and the compiler accepts both. `config :karakuri, :designer_hidden_tools` hides more; `mix karakuri.design --generic-only` uses it to hide the composite tool too.
 
 **Limits are ours, not Jido's.** `Designer` counts checks per session and answers `{status: "refused", reason: "check budget exhausted (3 of 3 used)"}` after N, where N is `Session.check_budget/0`, currently 3. Jido's iteration limit is a backstop, not the budget.
 
@@ -229,7 +246,7 @@ Each Action is a few lines: unpack params and context, call `Designer`, return i
       ← {accepted: true} — the agent writes a final message and its process ends
  5. Designer.Registry sees the agent exit and stops the agent.  Session still open → mark failed (budget spent, crash, gave up),
     then broadcast {:design_ended, id, :failed}.
- 6. WorkflowLive shows extracted values.  Human clicks Save → Designer.save_workflow(session_id, name)
+ 6. WorkflowLive shows the dry run.       Human clicks Save → Designer.save_workflow(session_id, name)
       → Karakuri.Executor.Server.add_workflow — refuses an existing name; then broadcast {:design_saved, id, name}.
 ```
 
@@ -288,7 +305,7 @@ Why not the alternatives:
 
 | Outcome | Means | UI shows |
 | --- | --- | --- |
-| completed | `submit_workflow` accepted | steps, extracted values, Save |
+| completed | `submit_workflow` accepted | the dry run's steps and result, Save |
 | impossible | `report_impossible` called | reason, suggested tools |
 | failed | agent exited without either: budget spent, crash, timeout, model unreachable | what was tried, **Try again** |
 
@@ -302,11 +319,11 @@ Impossible is a legitimate answer, not a failure.
 
 **The dry run shows on review** (decided 2026-12-04): the session page renders the accepted submit's `%Execution{}` with the same `workflow_steps` timeline the run page uses, so the reviewer sees each step's output on the sample. Each check's result also appears in the design timeline as it happens.
 
-**Human review shows extracted values, not the spec.** A pattern that matches the wrong thing passes every automatic check; only a person looking at the result catches it.
+**Human review shows what the dry run did, not the spec.** A workflow that does the wrong thing — a pattern matching the wrong text, a result with more or less than was asked — passes every automatic check; only a person looking at the step outputs and the result catches it.
 
 ## Compiler
 
-Validates in phases — shape, tool resolution, params, refs, output — and collects every error in a phase before stopping. Messages are prefixed `step "<name>": ` or `workflow: ` and list the valid alternatives when the set is closed (`unknown tool "regexp@1" (available: regex@1)`). These messages are what the model reads, so they're written for it.
+Validates in phases — shape, tool resolution, params, refs, output — and collects every error in a phase before stopping. Literal params are type-checked against the catalog: `string`, `integer`, `number`, `boolean`, `map` (a JSON object), `list` (a JSON array), `any`; a type the compiler doesn't know is reported as an error, not a crash. `compile/2` takes `catalog:` for tests. Messages are prefixed `step "<name>": ` or `workflow: ` and list the valid alternatives when the set is closed (`unknown tool "regexp@1" (available: regex@1)`). These messages are what the model reads, so they're written for it.
 
 ## Settled
 
@@ -321,4 +338,4 @@ Validates in phases — shape, tool resolution, params, refs, output — and col
 
 ## Open questions
 
-- What is the second demo?
+- Saved workflows carry the API's base URL as a literal (the agent copies it from the API reference), so a workflow is tied to the environment it was designed in. See TODO.md › OMA designer.

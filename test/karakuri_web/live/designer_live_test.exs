@@ -87,7 +87,7 @@ defmodule KarakuriWeb.DesignerLiveTest do
   end
 
   describe "a running design" do
-    test "shows the attempts live and the extracted values at the end", %{conn: conn} do
+    test "shows the attempts live and the dry run result at the end", %{conn: conn} do
       {view, id} = start_design(conn, "Find the number")
       assert has_element?(view, "#design-running")
       refute has_element?(view, "#attempt-1")
@@ -154,6 +154,34 @@ defmodule KarakuriWeb.DesignerLiveTest do
     test "an unknown session shows not found", %{conn: conn} do
       {:ok, view, _html} = live(conn, ~p"/designer/no-such-session")
       assert has_element?(view, "#design-not-found")
+    end
+  end
+
+  describe "demo 2: a design that calls an external system" do
+    setup do
+      Req.Test.set_req_test_to_shared()
+      Req.Test.stub(Karakuri.Executor.Tool.Http, KarakuriWeb.Endpoint)
+      Req.Test.stub(Karakuri.Api.OpticalLevelMeasurements, KarakuriWeb.Endpoint)
+      :ok
+    end
+
+    test "the review and the check say what ran for real", %{conn: conn} do
+      sample = ~s({"device": "ipd-#{System.unique_integer([:positive])}", "port": "2"})
+      {view, id} = start_design(conn, "Measure the optical levels of the given port", sample)
+      assert release(id) == :completed
+
+      assert has_element?(view, "#design-review #side-effects-note", "attenuation_composite@1")
+      assert has_element?(view, "#design-review #nondeterministic-note")
+      assert has_element?(view, "#attempt-1 #attempt-1-side-effects-note")
+    end
+
+    test "a regex-only design has no such notes", %{conn: conn} do
+      {view, id} = start_design(conn, "Find the number")
+      assert release(id) == :completed
+
+      refute has_element?(view, "#side-effects-note")
+      refute has_element?(view, "#nondeterministic-note")
+      refute has_element?(view, "#attempt-2-side-effects-note")
     end
   end
 

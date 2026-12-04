@@ -39,6 +39,20 @@ Restart the server after changing a `.env` file.
 
 In production, set `ANTHROPIC_API_KEY` and `JIDO_REACT_TOKEN_SECRET` in the real environment.
 
+## Designing from the command line
+
+`mix karakuri.design` runs one design session and prints what the agent did (checks, attempts, output, tokens, time):
+
+```sh
+mix karakuri.design "Extract the number from the text." --sample "The answer is 42"
+
+# demo 2: the dry runs call the mock OMA API on this server for real
+mix karakuri.design "Measure the optical levels of the given port and return the rx levels with their status." \
+  --sample '{"device": "ipd-504", "port": "2"}'
+```
+
+The task serves the endpoint on port 4000 itself, so the mock API and its callbacks reach the same VM as the dry run. Stop `mix phx.server` first. Options: `--mock` (scripted agent, no API key needed), `--generic-only` (hide `attenuation_composite@1`, leaving only the generic tools), `--dump path` (write the whole session to a file), `--sample-file path`.
+
 Ready to run in production? Please [check our deployment guides](https://phoenix.hexdocs.pm/deployment.html).
 
 ## Learn more
