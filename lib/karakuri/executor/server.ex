@@ -43,8 +43,18 @@ defmodule Karakuri.Executor.Server do
   end
 
   defp set_examples() do
-    example_workflow = Workflow.example_extract_number()
-    %{workflows: %{example_workflow.name => example_workflow}, executions: %{}}
+    workflows =
+      Map.new(
+        [
+          Workflow.example_extract_number(),
+          Workflow.example_oma_attenuation(),
+          Workflow.example_oma_attenuation_composite(),
+          Workflow.example_oma_attenuation_elixir()
+        ],
+        &{&1.name, &1}
+      )
+
+    %{workflows: workflows, executions: %{}}
   end
 
   def handle_cast(:reset, state) do

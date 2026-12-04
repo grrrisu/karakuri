@@ -45,3 +45,7 @@ config :karakuri, designer_agent_module: Karakuri.Designer.Agent.MockAgent
 config :karakuri, Karakuri.Api.OpticalLevelMeasurements,
   callback_delay: 0,
   req_options: [plug: {Req.Test, Karakuri.Api.OpticalLevelMeasurements}]
+
+config :karakuri, Karakuri.Executor.Tool.Http,
+  credentials: %{"oma" => {:basic, "karakuri:karakuri"}},
+  req_options: [plug: {Req.Test, Karakuri.Executor.Tool.Http}, retry: false]

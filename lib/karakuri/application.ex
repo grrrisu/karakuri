@@ -10,6 +10,7 @@ defmodule Karakuri.Application do
     children = [
       {Task.Supervisor, name: Karakuri.Executor.TaskSupervisor},
       Karakuri.Executor.Server,
+      Karakuri.Executor.Callbacks,
       {Task.Supervisor, name: Karakuri.Designer.TaskSupervisor},
       Karakuri.Designer.Registry,
       Karakuri.Designer.Jido,

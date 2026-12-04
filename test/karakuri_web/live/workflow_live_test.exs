@@ -16,6 +16,11 @@ defmodule KarakuriWeb.WorkflowLiveTest do
     assert has_element?(view, "a[href='/workflows/extract_number']")
   end
 
+  test "redirects an unknown workflow to the list", %{conn: conn} do
+    assert {:error, {:live_redirect, %{to: "/workflows", flash: %{"error" => _}}}} =
+             live(conn, ~p"/workflows/gone_after_restart")
+  end
+
   test "renders all three steps and runs the workflow from the form", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/workflows/extract_number")
 
