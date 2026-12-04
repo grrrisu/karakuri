@@ -1,28 +1,33 @@
 defmodule Karakuri.Designer.Session do
+  # The only place the check budget is defined; the agent prompt reads it too.
+  @check_budget 3
+
   defstruct [
     :id,
-    # the task that started the agent
+    # the task that runs the agent
     :agent_task,
     # pid for the running Jido agent
     :agent_pid,
     # from the form
     :requirement,
-    # "The answer is 42"
+    # raw sample text, bound to the workflow's input on every check
     :sample,
-    # completed, failed (eg. too many attempts), impossible, drafting, compiling, testing
-    :status,
-    # drafted workflow in JSON format
-    :spec,
-    # compiled %Workflow{}, once valid
+    # compiled %Workflow{} from an accepted submit_workflow
     :workflow,
-    # %Execution{} from the dry run
+    # %Execution{} from that submit's dry run
     :execution,
-    # what goes back to the model next round
-    :feedback,
     # :impossible / :failed explanation
     :reason,
-    # LLM conversation so far
-    messages: [],
-    attempts: 0
+    # from report_impossible
+    :suggested_tools,
+    # :running | :completed | :impossible | :failed
+    status: :running,
+    checks_left: @check_budget,
+    # newest first: %{spec: String.t(), result: map()} where result is the Report map
+    attempts: [],
+    # events from the agent's stream
+    messages: []
   ]
+
+  def check_budget, do: @check_budget
 end

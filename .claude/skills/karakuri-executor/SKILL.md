@@ -19,7 +19,7 @@ Independence from the designer is not the same as "no external calls." A tool ma
 | `Karakuri.Executor.Tool` | Behaviour every tool implements. |
 | `Karakuri.Executor.Tool.*` | The tools. Today only `Tool.Regex`. |
 | `Karakuri.Toolbox` | The catalog: tool key, description, params, output fields, example. |
-| `Karakuri.Compiler` | Spec JSON → `%Workflow{}`. Currently a stub (`Jason.decode/1`). |
+| `Karakuri.Compiler` | Spec JSON (string or decoded map) → `%Workflow{}`. Executor side: anything that loads a spec uses it, not only the designer. Validates in phases (shape, tools, params, refs, output) and returns `{:error, [String.t()]}` with every error of the failing phase, written for the model. |
 | `Karakuri.Designer` | Design-time context, not part of the executor. `run/2` compiles a spec and dry-runs it on the sample; its agent-facing functions are exposed to the Jido agent as tools. Only dry runs — never saves or runs a stored workflow. |
 | `Karakuri.Executor.Server` | In-memory workflow store + run orchestration. Broadcasts on `"execution_event"`. Knows nothing about the designer — design sessions live in `Karakuri.Designer.Registry`. |
 | `KarakuriWeb.WorkflowLive.*` | Index and Show, plus shared components. |
@@ -46,7 +46,7 @@ A step's `input` map holds literals or refs:
 
 `extract_input/3` resolves these against the already-executed steps. Refs can only point backwards, because only completed steps are in scope. The workflow's `output` is resolved the same way.
 
-In spec JSON the same refs are lists, and the compiler turns them into the tuples above:
+In spec JSON the same refs are lists, and `Karakuri.Compiler` turns them into the tuples above:
 
 | JSON | Executor |
 | --- | --- |
@@ -55,7 +55,7 @@ In spec JSON the same refs are lists, and the compiler turns them into the tuple
 
 The executor only ever sees tuples. Don't teach it to understand the list form; that's the compiler's job.
 
-**Arg names:** today they are atoms (`{:args, :text}`, `%Workflow{input: :text}`). Once the compiler exists they become strings (`{:args, "text"}`), because they come from the model. Step names are already strings; output field names come from the catalog and stay atoms.
+**Names:** arg names are strings (`{:args, "text"}`, `%Workflow{input: "text"}`, run args `%{"text" => …}`), because they come from the model. Step names are strings too. Param and output field names come from the catalog and stay atoms; the compiler maps the spec's strings to them by lookup, so an unknown name is a validation error.
 
 ## Error shape
 
@@ -63,7 +63,7 @@ Failures are tagged tuples on `%Execution.Step{error: ...}`:
 
 | Tag | Meaning |
 | --- | --- |
-| `{:input_error, _}` | A ref didn't resolve, or an arg was missing. Should be impossible once the compiler exists — if you see one, the compiler has a hole. |
+| `{:input_error, _}` | A ref didn't resolve, or an arg was missing. Should be impossible for a compiled workflow — if you see one, the compiler has a hole. |
 | `{:tool_result, reason}` | The tool returned `{:error, reason}`. A normal outcome, e.g. a regex that didn't match. |
 | `{:tool_error, _}` | The tool raised. A bug. |
 | `{:exit, reason}` | The tool exited. |
@@ -96,7 +96,15 @@ Rules:
 
 ### `Tool.Regex`
 
-Input `%{pattern, text}`, output `%{match: string}`. No group → whole match; exactly one group → that group; more than one group → `{:error, _}`. The seeded workflow and tests currently pass compiled `~r//` patterns; the plan is for the tool to accept a string and compile it (see `TODO.md`). The `named_captures: true` clause is slated for removal: its field names depend on the pattern.
+Input `%{pattern, text}`, both strings; output `%{match: string}`. The tool compiles the pattern itself with the `"u"` (unicode) flag; an invalid one is `{:error, "invalid pattern: <reason> at <position>"}`.
+
+Capture groups are counted from the **pattern**, not from the match, because `Regex.run/3` drops trailing groups that didn't participate. The count comes from a probe pattern, `(?:<pattern>\E)(*F)|()`: its first branch always fails, so the trailing empty group always participates and is the last capture.
+
+- no group → the whole match
+- one group that participated → the group (possibly `""`)
+- one group that didn't participate (`(a)?b` on `"b"`) → `{:error, "capture group did not match"}`
+- more than one group → `{:error, "pattern has more than one capture group"}`, checked before matching
+- no match → `{:error, "no match"}`
 
 ### Tools that call an external service or a model
 

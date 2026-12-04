@@ -93,6 +93,9 @@ config :swoosh, :api_client, false
 
 # config :karakuri, designer_agent_module: Karakuri.Designer.Agent.MockAgent
 
+# How long the mock agent takes to answer, so the UI shows a running session.
+config :karakuri, :mock_agent_delay, 1_000
+
 config :jido_ai,
   model_aliases: %{
     fast: "anthropic:claude-haiku-5-5",

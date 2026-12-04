@@ -3,63 +3,55 @@ defmodule Karakuri.Designer.AgentTask do
   alias Karakuri.Designer.Jido
   alias Karakuri.Designer.Registry
 
+  @doc """
+  Starts the agent and the task that drives it. The task's result goes to
+  `registry`, which decides the session's outcome when the task ends.
+  """
   def start(session, registry) do
-    session = start_jido_agent(session)
+    with {:ok, session} <- start_jido_agent(session) do
+      task =
+        Task.Supervisor.async_nolink(Karakuri.Designer.TaskSupervisor, fn ->
+          run(session, registry)
+        end)
 
-    task =
-      Task.Supervisor.async_nolink(Karakuri.Designer.TaskSupervisor, fn ->
-        case ask_stream(session) do
-          {:ok, %{request: request, events: events}} ->
-            session = update_session_events(registry, session, events)
+      {:ok, %{session | agent_task: task}}
+    end
+  end
 
-            agent_module().await(request, timeout: 60_000)
-            |> persist_result(session, registry)
+  defp run(session, registry) do
+    case ask_stream(session, registry) do
+      {:ok, %{request: request, events: events}} ->
+        append_events(registry, session.id, events)
+        agent_module().await(request, timeout: 60_000)
 
-          {:error, reason} ->
-            persist_result({:error, reason}, session, registry)
-        end
-      end)
-
-    Map.put(session, :agent_task, task)
+      {:error, reason} ->
+        {:error, reason}
+    end
   end
 
   defp start_jido_agent(session) do
     if agent_module().mocked?() do
-      Map.put(session, :agent_pid, self())
+      {:ok, %{session | agent_pid: self()}}
     else
       agent_id = "designer-#{System.unique_integer([:positive])}"
-      {:ok, pid} = Jido.start_agent(DesignerAgent, id: agent_id)
-      Map.put(session, :agent_pid, pid)
+
+      with {:ok, pid} <- Jido.start_agent(DesignerAgent, id: agent_id) do
+        {:ok, %{session | agent_pid: pid}}
+      end
     end
   end
 
-  def ask_stream(session) do
+  def ask_stream(session, registry) do
     agent_module().ask_stream(session.agent_pid, generate_prompt(session),
-      tool_context: %{session_id: session.id}
+      tool_context: %{session_id: session.id, registry: registry}
     )
   end
 
-  defp update_session_events(registry, session, events) do
-    Enum.reduce(events, session, fn event, current ->
-      case safe_get_and_update(registry, current.id, fn stored ->
-             %{stored | messages: stored.messages ++ [event]}
-           end) do
-        {:ok, updated} -> updated
-        {:error, :not_found} -> current
-      end
-    end)
-  end
-
-  defp persist_result(result, session, registry) do
-    status =
-      case result do
-        {:ok, _} -> :completed
-        {:error, _} -> :failed
-        _ -> :drafting
-      end
-
-    safe_get_and_update(registry, session.id, fn current ->
-      %{current | status: status, feedback: result}
+  defp append_events(registry, session_id, events) do
+    Enum.each(events, fn event ->
+      safe_get_and_update(registry, session_id, fn stored ->
+        %{stored | messages: stored.messages ++ [event]}
+      end)
     end)
   end
 

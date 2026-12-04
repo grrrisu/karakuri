@@ -3,6 +3,7 @@ defmodule Karakuri.Designer.Registry do
   Holds the designer sessions (`%Karakuri.Designer.Session{}`) in memory, keyed by id.
   """
   use GenServer
+  require Logger
 
   alias Karakuri.Designer.AgentTask
   alias Karakuri.Designer.Session
@@ -13,7 +14,7 @@ defmodule Karakuri.Designer.Registry do
     GenServer.start_link(__MODULE__, sessions, name: name)
   end
 
-  @doc "Creates a new session in `:drafting` status with a generated id."
+  @doc "Creates a new `:running` session with a generated id and starts its agent."
   def create_session(server \\ __MODULE__, requirement, sample) do
     GenServer.call(server, {:create_session, requirement, sample})
   end
@@ -32,6 +33,8 @@ defmodule Karakuri.Designer.Registry do
   Finds the session, updates it and returns the updated session.
 
   `changes` is either a keyword list / map of fields or a function receiving the session.
+  The function returns the updated session, or `{:error, reason}` to write nothing and
+  return `{:error, reason}`.
   """
   def get_and_update(server \\ __MODULE__, id, changes) do
     GenServer.call(server, {:get_and_update, id, changes})
@@ -42,16 +45,12 @@ defmodule Karakuri.Designer.Registry do
 
   @impl true
   def handle_call({:create_session, requirement, sample}, _from, sessions) do
-    session =
-      %Session{
-        id: Ecto.UUID.generate(),
-        requirement: requirement,
-        sample: sample,
-        status: :drafting
-      }
-      |> AgentTask.start(self())
+    session = %Session{id: Ecto.UUID.generate(), requirement: requirement, sample: sample}
 
-    {:reply, {:ok, session}, Map.put(sessions, session.id, session)}
+    case AgentTask.start(session, self()) do
+      {:ok, session} -> {:reply, {:ok, session}, Map.put(sessions, session.id, session)}
+      {:error, reason} -> {:reply, {:error, reason}, sessions}
+    end
   end
 
   def handle_call({:get_session, id}, _from, sessions) do
@@ -79,14 +78,28 @@ defmodule Karakuri.Designer.Registry do
     :ok
   end
 
+  # The agent task finished. A session only completes through submit_workflow or
+  # report_impossible, so one that is still running has failed.
   @impl true
-  def handle_info({task_ref, _result}, sessions) do
-    {:noreply, clear_agent_task(sessions, task_ref)}
+  def handle_info({task_ref, result}, sessions) when is_reference(task_ref) do
+    Process.demonitor(task_ref, [:flush])
+
+    reason =
+      case result do
+        {:error, reason} -> "agent failed: #{inspect(reason)}"
+        _result -> "agent ended without submitting"
+      end
+
+    {:noreply, agent_task_ended(sessions, task_ref, reason)}
   end
 
-  @impl true
-  def handle_info({:DOWN, task_ref, :process, _pid, _reason}, sessions) do
-    {:noreply, clear_agent_task(sessions, task_ref)}
+  def handle_info({:DOWN, task_ref, :process, _pid, reason}, sessions) do
+    {:noreply, agent_task_ended(sessions, task_ref, "agent crashed: #{inspect(reason)}")}
+  end
+
+  def handle_info(message, sessions) do
+    Logger.debug("#{inspect(__MODULE__)} ignored #{inspect(message)}")
+    {:noreply, sessions}
   end
 
   defp update_session(sessions, session_id, changes) do
@@ -99,7 +112,7 @@ defmodule Karakuri.Designer.Registry do
     end
   end
 
-  defp clear_agent_task(sessions, task_ref) do
+  defp agent_task_ended(sessions, task_ref, reason) do
     session =
       Enum.find_value(sessions, fn
         {session_id, %Session{agent_task: %Task{ref: ^task_ref}}} -> session_id
@@ -108,13 +121,19 @@ defmodule Karakuri.Designer.Registry do
 
     case session do
       nil -> sessions
-      session_id -> Map.update!(sessions, session_id, &%{&1 | agent_task: nil})
+      session_id -> Map.update!(sessions, session_id, &end_agent_task(&1, reason))
     end
   end
+
+  defp end_agent_task(%Session{status: :running} = session, reason),
+    do: %{session | agent_task: nil, status: :failed, reason: reason}
+
+  defp end_agent_task(session, _reason), do: %{session | agent_task: nil}
 
   defp apply_changes(session, fun) when is_function(fun, 1) do
     case fun.(session) do
       %Session{id: id} = updated when id == session.id -> {:ok, updated}
+      {:error, _reason} = error -> error
       _ -> {:error, :invalid_update}
     end
   end

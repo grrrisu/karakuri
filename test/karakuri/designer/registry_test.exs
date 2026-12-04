@@ -12,36 +12,71 @@ defmodule Karakuri.Designer.RegistryTest do
     %{registry: registry}
   end
 
-  describe "create_session/3" do
-    test "creates a drafting session with a generated id and starts an agent", %{
-      registry: registry
-    } do
+  # Waits for the session's agent task to end, then for the Registry to handle its result.
+  defp await_agent(registry, session) do
+    ref = Process.monitor(session.agent_task.pid)
+    # :noproc when the task ended before the monitor was set up
+    assert_receive {:DOWN, ^ref, :process, _pid, reason} when reason in [:normal, :noproc],
+                   5_000
+
+    _ = :sys.get_state(registry)
+    {:ok, stored} = Registry.get_session(registry, session.id)
+    stored
+  end
+
+  describe "create_session/3 with the mock agent" do
+    test "starts a running session and its agent", %{registry: registry} do
       assert {:ok, %Session{} = session} =
                Registry.create_session(registry, @requirement, @sample)
 
       assert is_binary(session.id)
       assert session.requirement == @requirement
       assert session.sample == @sample
-      assert session.status == :drafting
-      assert session.attempts == 0
+      assert session.status == :running
+      assert session.checks_left == Session.check_budget()
+      assert session.attempts == []
       assert %Task{} = session.agent_task
       assert is_pid(session.agent_pid)
 
-      task_ref = Process.monitor(session.agent_task.pid)
-      assert_receive {:DOWN, ^task_ref, :process, _pid, :normal}, 5_000
+      await_agent(registry, session)
+    end
 
-      assert {:ok, stored} = Registry.get_session(registry, session.id)
-      assert stored.id == session.id
+    test "the happy path ends completed through submit_workflow", %{registry: registry} do
+      {:ok, session} = Registry.create_session(registry, @requirement, @sample)
+      stored = await_agent(registry, session)
+
       assert stored.status == :completed
+      assert stored.workflow.name == "find_number"
+      assert stored.execution.output == "42"
+      assert [%{result: %{status: "passed"}}, %{result: %{status: "invalid"}}] = stored.attempts
+      assert stored.checks_left == Session.check_budget() - 2
+      assert stored.agent_task == nil
 
       assert Enum.map(stored.messages, & &1.kind) == [
                :request_started,
                :llm_started,
                :request_completed
              ]
+    end
 
-      assert stored.feedback == {:ok, ~s({"mocked":true})}
-      assert stored.agent_task == nil
+    test "an impossible requirement ends impossible", %{registry: registry} do
+      {:ok, session} = Registry.create_session(registry, "This is impossible", @sample)
+      stored = await_agent(registry, session)
+
+      assert stored.status == :impossible
+      assert stored.reason == "The text is in a PDF."
+      assert stored.suggested_tools == ["pdf2text"]
+    end
+
+    test "an agent that ends without submitting leaves the session failed", %{
+      registry: registry
+    } do
+      {:ok, session} = Registry.create_session(registry, "Try, then give up", @sample)
+      stored = await_agent(registry, session)
+
+      assert stored.status == :failed
+      assert stored.reason == "agent ended without submitting"
+      assert [%{result: %{status: "invalid"}}] = stored.attempts
     end
 
     test "generates unique ids", %{registry: registry} do
@@ -49,13 +84,20 @@ defmodule Karakuri.Designer.RegistryTest do
       {:ok, b} = Registry.create_session(registry, @requirement, @sample)
 
       refute a.id == b.id
+
+      await_agent(registry, a)
+      await_agent(registry, b)
     end
   end
 
   describe "get_and_update/3" do
-    setup %{registry: registry} do
-      {:ok, session} = Registry.create_session(registry, @requirement, @sample)
-      %{session: session}
+    setup do
+      session = %Session{id: "session-1", requirement: @requirement, sample: @sample}
+
+      registry =
+        start_supervised!({Registry, name: nil, sessions: %{session.id => session}}, id: :seeded)
+
+      %{registry: registry, session: session}
     end
 
     test "updates with a keyword list and stores the result", %{
@@ -63,30 +105,36 @@ defmodule Karakuri.Designer.RegistryTest do
       session: session
     } do
       assert {:ok, updated} =
-               Registry.get_and_update(registry, session.id, spec: "{}", status: :compiling)
+               Registry.get_and_update(registry, session.id, reason: "x", status: :failed)
 
-      assert updated.spec == "{}"
-      assert updated.status == :compiling
+      assert updated.reason == "x"
+      assert updated.status == :failed
       assert {:ok, stored} = Registry.get_session(registry, session.id)
-      assert stored.spec == "{}"
+      assert stored.reason == "x"
     end
 
     test "updates with a function", %{registry: registry, session: session} do
       assert {:ok, updated} =
-               Registry.get_and_update(registry, session.id, &%{&1 | attempts: &1.attempts + 1})
+               Registry.get_and_update(
+                 registry,
+                 session.id,
+                 &%{&1 | checks_left: &1.checks_left - 1}
+               )
 
-      assert updated.attempts == 1
+      assert updated.checks_left == Session.check_budget() - 1
       assert {:ok, stored} = Registry.get_session(registry, session.id)
-      assert stored.attempts == 1
+      assert stored.checks_left == Session.check_budget() - 1
+    end
 
-      send(registry, {make_ref(), session})
+    test "a function returning an error writes nothing", %{registry: registry, session: session} do
+      assert {:error, :nope} =
+               Registry.get_and_update(registry, session.id, fn _ -> {:error, :nope} end)
 
-      assert {:ok, stored} = Registry.get_session(registry, session.id)
-      assert stored.attempts == 1
+      assert {:ok, ^session} = Registry.get_session(registry, session.id)
     end
 
     test "returns not_found for an unknown id", %{registry: registry} do
-      assert {:error, :not_found} = Registry.get_and_update(registry, "unknown", spec: "{}")
+      assert {:error, :not_found} = Registry.get_and_update(registry, "unknown", reason: "x")
     end
 
     test "rejects unknown fields and id changes", %{registry: registry, session: session} do
@@ -96,10 +144,18 @@ defmodule Karakuri.Designer.RegistryTest do
       assert {:error, :invalid_update} =
                Registry.get_and_update(registry, session.id, &%{&1 | id: "x"})
 
-      assert {:ok, stored} = Registry.get_session(registry, session.id)
-      assert stored.id == session.id
-      assert stored.requirement == session.requirement
-      assert stored.sample == session.sample
+      assert {:ok, ^session} = Registry.get_session(registry, session.id)
+    end
+
+    test "stray messages don't crash it or change sessions", %{
+      registry: registry,
+      session: session
+    } do
+      send(registry, {make_ref(), :late_result})
+      send(registry, :stray)
+      send(registry, {:unexpected, "message"})
+
+      assert {:ok, ^session} = Registry.get_session(registry, session.id)
     end
   end
 

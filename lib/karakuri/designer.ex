@@ -1,128 +1,123 @@
 defmodule Karakuri.Designer do
   alias Karakuri.Designer.Registry
+  alias Karakuri.Designer.Report
   alias Karakuri.Designer.Session
 
   alias Karakuri.Compiler
   alias Karakuri.Executor
   alias Karakuri.Executor.Execution
+  alias Karakuri.Executor.Workflow
 
-  @max_attempts 3
-
-  def start_session(requirement, sample) do
-    Registry.create_session(requirement, sample)
+  def start_session(requirement, sample, registry \\ Registry) do
+    Registry.create_session(registry, requirement, sample)
   end
 
-  def check_workflow(session_id, json_spec) do
-    {:ok, session} = Registry.get_session(session_id)
-
-    session
-    |> check_attempts()
-    |> save_spec(json_spec)
-    |> compile()
-    |> test()
-    |> save_result()
-    |> check_result()
-  end
-
-  def submit_workflow(_session_id) do
-    # Implementation for submitting the workflow
-  end
-
-  def report_impossible(_session_id) do
-    # Implementation for reporting an impossible workflow
-  end
-
-  # Compile the session into a workflow
-  defp compile(%Session{status: :running} = session) do
-    case Compiler.compile(session.spec) do
+  @doc """
+  Compiles `spec` and dry-runs it on `sample`. Knows nothing about sessions,
+  budgets or the model.
+  """
+  @spec run(String.t() | map(), String.t()) ::
+          {:ok, Workflow.t(), Execution.t()}
+          | {:error, {:invalid, [String.t()]}}
+          | {:error, {:dry_run_failed, Execution.t()}}
+  def run(spec, sample) do
+    case Compiler.compile(spec) do
       {:ok, workflow} ->
-        %Session{session | status: :compiled, workflow: workflow}
+        execution = Executor.execute(workflow, %{workflow.input => sample}, self())
+        flush_notifications(workflow.name)
 
-      {:error, messages} ->
-        %Session{session | status: :failed, reason: Enum.join(messages, "\n")}
+        if execution.status == :completed,
+          do: {:ok, workflow, execution},
+          else: {:error, {:dry_run_failed, execution}}
+
+      {:error, errors} ->
+        {:error, {:invalid, errors}}
     end
   end
 
-  defp compile(%Session{status: :failed} = session), do: session
-
-  defp test(%Session{status: :compiled} = session) do
-    input = %{session.workflow.input => session.sample}
-    execution = Executor.execute(session.workflow, input)
-    status = if execution.status == :completed, do: :passed, else: :failed
-    %Session{session | status: status, execution: execution}
-  end
-
-  defp test(%Session{status: :failed} = session), do: session
-
-  defp check_attempts(%Session{attempts: attempts} = session) when attempts >= @max_attempts do
-    %Session{session | status: :failed, reason: "max compile attempts reached"}
-  end
-
-  defp check_attempts(session), do: session
-
-  defp check_result(session) do
-    case session do
-      %Session{status: :passed, workflow: _workflow, execution: execution} ->
-        %{
-          status: "check passed",
-          output: execution.output,
-          steps: execution_steps(execution)
-        }
-
-      %Session{status: :failed, reason: reason, execution: execution, attempts: attempts} ->
-        if attempts < @max_attempts do
-          %{status: "failed", reason: reason, steps: execution_steps(execution)}
-        else
-          %{
-            status: "failed",
-            feedback: "check budget exhausted (#{attempts} checks used)",
-            reason: reason,
-            attempts: attempts,
-            steps: execution_steps(execution)
-          }
-        end
+  # The executor notifies the given pid of every step; nobody listens to a dry
+  # run, and the messages would pile up in the caller's mailbox.
+  defp flush_notifications(workflow_name) do
+    receive do
+      {:notify, _event, ^workflow_name, _payload} -> flush_notifications(workflow_name)
+    after
+      0 -> :ok
     end
   end
 
-  defp save_spec(%Session{status: :failed} = session, _), do: session
+  # Agent-facing functions. They return `{:ok, map}` with a JSON-shaped map for
+  # every expected outcome, refusals included; `{:error, _}` means a bug.
 
-  defp save_spec(session, json_spec) do
-    {:ok, session} =
-      Registry.get_and_update(session.id, fn stored ->
-        %{
-          stored
-          | attempts: stored.attempts + 1,
-            status: :running,
-            spec: json_spec
-        }
-      end)
+  @doc "Spends one check, dry-runs `spec` on the session's sample and records the attempt."
+  def check_workflow(session_id, spec, registry \\ Registry) do
+    case update_running(registry, session_id, &spend_check/1) do
+      {:ok, session} ->
+        report = Report.check(run(spec, session.sample), session.checks_left)
 
-    session
+        Registry.get_and_update(registry, session_id, fn current ->
+          %{current | attempts: [%{spec: spec, result: report} | current.attempts]}
+        end)
+
+        {:ok, report}
+
+      error ->
+        refused_as_report(error)
+    end
   end
 
-  defp save_result(session) do
-    {:ok, session} =
-      Registry.get_and_update(session.id,
-        status: session.status,
-        workflow: session.workflow,
-        execution: session.execution
-      )
+  @doc "The gate: re-runs `spec` and completes the session only if it passes."
+  def submit_workflow(session_id, spec, registry \\ Registry) do
+    with {:ok, session} <- Registry.get_session(registry, session_id),
+         :ok <- running(session) do
+      case run(spec, session.sample) do
+        {:ok, workflow, execution} ->
+          registry
+          |> update_running(session_id, fn current ->
+            %{current | status: :completed, workflow: workflow, execution: execution}
+          end)
+          |> accepted()
 
-    session
+        result ->
+          {:ok, result |> Report.check(session.checks_left) |> Map.put(:accepted, false)}
+      end
+    else
+      error -> refused_as_report(error, accepted: false)
+    end
   end
 
-  defp execution_steps(nil), do: []
+  @doc "Ends the session as impossible."
+  def report_impossible(session_id, reason, suggested_tools, registry \\ Registry) do
+    registry
+    |> update_running(session_id, fn current ->
+      %{current | status: :impossible, reason: reason, suggested_tools: suggested_tools}
+    end)
+    |> accepted()
+  end
 
-  defp execution_steps(%Execution{steps: steps}) do
-    Enum.map(steps, fn step ->
-      %{
-        name: step.name,
-        output: step.output,
-        error: step.error |> step_error()
-      }
+  # Applies `fun` atomically, but only while the session is running.
+  defp update_running(registry, session_id, fun) do
+    Registry.get_and_update(registry, session_id, fn session ->
+      with :ok <- running(session), do: fun.(session)
     end)
   end
 
-  defp step_error({error_type, reason}), do: "#{error_type}: #{reason}"
-  defp step_error(error), do: error
+  defp running(%Session{status: :running}), do: :ok
+  defp running(%Session{status: status}), do: {:error, {:refused, "session is #{status}"}}
+
+  defp accepted({:ok, _session}), do: {:ok, %{accepted: true}}
+  defp accepted(error), do: refused_as_report(error, accepted: false)
+
+  defp spend_check(%Session{checks_left: 0}) do
+    budget = Session.check_budget()
+    {:error, {:refused, "check budget exhausted (#{budget} of #{budget} used)"}}
+  end
+
+  defp spend_check(session), do: %{session | checks_left: session.checks_left - 1}
+
+  defp refused_as_report(error, extra \\ [])
+
+  defp refused_as_report({:error, {:refused, reason}}, extra),
+    do: {:ok, reason |> Report.refused() |> Map.merge(Map.new(extra))}
+
+  defp refused_as_report(error, _extra), do: error
 end
