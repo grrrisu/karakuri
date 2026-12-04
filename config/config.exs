@@ -34,6 +34,9 @@ config :phoenix_live_view,
 #
 # For production it's recommended to configure a different adapter
 # at the `config/runtime.exs`.
+# Basic auth for the mock APIs under /api
+config :karakuri, :api_basic_auth, username: "karakuri", password: "karakuri"
+
 config :karakuri, Karakuri.Mailer, adapter: Swoosh.Adapters.Local
 
 # Configure esbuild (the version is required)

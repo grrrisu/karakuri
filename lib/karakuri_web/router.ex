@@ -14,6 +14,10 @@ defmodule KarakuriWeb.Router do
     plug :accepts, ["json"]
   end
 
+  pipeline :api_auth do
+    plug :api_basic_auth
+  end
+
   scope "/", KarakuriWeb do
     pipe_through :browser
 
@@ -22,10 +26,13 @@ defmodule KarakuriWeb.Router do
     live "/workflows/:workflow", WorkflowLive.Show
   end
 
-  # Other scopes may use custom stacks.
-  # scope "/api", KarakuriWeb do
-  #   pipe_through :api
-  # end
+  # Mocks of external APIs that workflows can call
+  scope "/api", KarakuriWeb.Api do
+    pipe_through [:api, :api_auth]
+
+    resources "/optical_level_measurements", OpticalLevelMeasurementController,
+      only: [:create, :show]
+  end
 
   # Enable LiveDashboard and Swoosh mailbox preview in development
   if Application.compile_env(:karakuri, :dev_routes) do
@@ -42,5 +49,9 @@ defmodule KarakuriWeb.Router do
       live_dashboard "/dashboard", metrics: KarakuriWeb.Telemetry
       forward "/mailbox", Plug.Swoosh.MailboxPreview
     end
+  end
+
+  defp api_basic_auth(conn, _opts) do
+    Plug.BasicAuth.basic_auth(conn, Application.fetch_env!(:karakuri, :api_basic_auth))
   end
 end
