@@ -4,6 +4,8 @@ defmodule KarakuriWeb.DesignerLive.Components do
   import KarakuriWeb.CoreComponents
   import KarakuriWeb.WorkflowLive.Components, only: [output_fields: 1, format_value: 1]
 
+  alias Karakuri.Toolbox
+
   attr :status, :atom, required: true
 
   @doc "The session's status as a badge."
@@ -81,6 +83,7 @@ defmodule KarakuriWeb.DesignerLive.Components do
       assign(assigns,
         status: result.status,
         result: result,
+        ran_tools: ran_tools(assigns.attempt),
         kind: if(assigns.attempt.submitted?, do: "Submit", else: "Draft")
       )
 
@@ -103,6 +106,7 @@ defmodule KarakuriWeb.DesignerLive.Components do
       <%= case @status do %>
         <% "passed" -> %>
           <p>Output: <span class="font-mono">{format_value(@result.output)}</span></p>
+          <.dry_run_notes id_prefix={"attempt-#{@index}-"} tools={@ran_tools} />
           <.attempt_steps steps={@result.steps} />
         <% "invalid" -> %>
           <ul class="list-disc pl-5 text-sm">
@@ -113,10 +117,71 @@ defmodule KarakuriWeb.DesignerLive.Components do
             Step <strong>{@result.failed_step}</strong>:
             <span class="font-mono">{@result.error}</span>
           </p>
+          <.dry_run_notes id_prefix={"attempt-#{@index}-"} tools={@ran_tools} />
           <.attempt_steps steps={@result.steps} />
         <% _other -> %>
       <% end %>
     </div>
+    """
+  end
+
+  # The catalog entries of the steps a check ran, in step order.
+  defp ran_tools(%{spec: spec, result: %{steps: steps}}) do
+    ran = MapSet.new(steps, & &1.name)
+
+    with {:ok, %{"steps" => [_ | _] = spec_steps}} <- decode_spec(spec) do
+      for %{"name" => name, "tool" => key} <- spec_steps,
+          MapSet.member?(ran, name),
+          {:ok, entry} <- [Toolbox.fetch_tool(key)],
+          uniq: true,
+          do: entry
+    else
+      _ -> []
+    end
+  end
+
+  defp ran_tools(_attempt), do: []
+
+  defp decode_spec(spec) when is_map(spec), do: {:ok, spec}
+  defp decode_spec(spec) when is_binary(spec), do: Jason.decode(spec)
+  defp decode_spec(_spec), do: :error
+
+  @doc "The catalog entries of a compiled workflow's tools, in step order."
+  def workflow_tools(workflow) do
+    for step <- workflow.steps,
+        {:ok, entry} <- [Toolbox.entry_for_module(step.tool)],
+        uniq: true,
+        do: entry
+  end
+
+  attr :tools, :list, required: true, doc: "catalog entries of the tools the dry run used"
+  attr :id_prefix, :string, default: ""
+
+  @doc "What a dry run did beyond computing: called external systems, gave varying results."
+  def dry_run_notes(assigns) do
+    assigns =
+      assign(assigns,
+        side_effects: for(%{side_effects?: true, key: key} <- assigns.tools, do: key),
+        varies?: Enum.any?(assigns.tools, &(not &1.deterministic?))
+      )
+
+    ~H"""
+    <p
+      :if={@side_effects != []}
+      id={@id_prefix <> "side-effects-note"}
+      class="flex items-center gap-2 text-sm text-warning"
+    >
+      <.icon name="hero-bolt" class="size-4 shrink-0" />
+      This dry run called external systems: {Enum.join(@side_effects, ", ")}.
+    </p>
+    <p
+      :if={@varies?}
+      id={@id_prefix <> "nondeterministic-note"}
+      class="flex items-center gap-2 text-sm text-base-content/70"
+    >
+      <.icon name="hero-arrows-right-left" class="size-4 shrink-0" />
+      Results will differ between runs.
+    </p>
     """
   end
 

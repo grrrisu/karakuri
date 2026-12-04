@@ -17,8 +17,9 @@ Independence from the designer is not the same as "no external calls." A tool ma
 | `Karakuri.Executor.Workflow` | Definition structs — `%Workflow{}`, `%Workflow.Step{}` — plus the seeded `example_extract_number/0`. |
 | `Karakuri.Executor.Execution` | Run record — `%Execution{}`, `%Execution.Step{}`. |
 | `Karakuri.Executor.Tool` | Behaviour every tool implements. |
-| `Karakuri.Executor.Tool.*` | The tools. Today only `Tool.Regex`. |
-| `Karakuri.Toolbox` | The catalog: tool key, description, params, output fields, example. |
+| `Karakuri.Executor.Tool.*` | The tools: `Regex`, `Http`, `Json`, `Template`, `Callback`, `Uuid`, and the domain tools `AttenuationComposite` / `AttenuationElixir` (`Composite` runs a definition as a tool body). |
+| `Karakuri.Executor.Callbacks` | Inbox for inbound `/callbacks/<key>` requests; `callback@1` waits on it. Monitors waiters and drops dead ones. |
+| `Karakuri.Toolbox` | The catalog: tool key, module, description, params, output fields, example, `deterministic?`, `side_effects?`, optional `designer?: false`. `entry_for_module/1` maps a compiled step back to its entry. |
 | `Karakuri.Compiler` | Spec JSON (string or decoded map) → `%Workflow{}`. Executor side: anything that loads a spec uses it, not only the designer. Validates in phases (shape, tools, params, refs, output) and returns `{:error, [String.t()]}` with every error of the failing phase, written for the model. |
 | `Karakuri.Designer` | Design-time context, not part of the executor. `run/2` compiles a spec and dry-runs it on the sample; its agent-facing functions are exposed to the Jido agent as tools. It never runs a stored workflow; `save_workflow` hands an accepted one to `Executor.Server.add_workflow/2`. |
 | `Karakuri.Executor.Server` | In-memory workflow store + run orchestration. Broadcasts on `"execution_event"`. `add_workflow/2` stores a workflow only under a free name (`{:error, :already_exists}` otherwise, never overwrites); `put_workflow/1` is for the seeded example. Takes `name: nil` for per-test servers. Knows nothing about the designer — design sessions live in `Karakuri.Designer.Registry`. |
@@ -72,7 +73,7 @@ Failures are tagged tuples on `%Execution.Step{error: ...}`:
 
 ## Adding a tool
 
-Implement `Karakuri.Executor.Tool` and add an entry to `Karakuri.Toolbox.catalog/0` — the catalog is where a tool is described, and the compiler validates specs against it. The designer prompt is meant to be generated from it (TODO, Next 1); until then, also update the "Step tools" block in `Karakuri.Designer.Agent`'s prompt, or the model won't know the tool.
+Implement `Karakuri.Executor.Tool` and add an entry to `Karakuri.Toolbox.catalog/0` — the catalog is where a tool is described, and the compiler validates specs against it. The designer's prompt is generated from it at runtime (`Karakuri.Designer.Prompt`), so the entry is all the model sees: write the description and docs for it. `toolbox_test.exs` checks every entry has a loadable module, both flags, and only types the compiler supports (`string`, `integer`, `number`, `boolean`, `map`, `list`, `any`). A tool that calls an API also needs its reference in `priv/designer/apis/`.
 
 ```elixir
 defmodule Karakuri.Executor.Tool.Example do
@@ -92,7 +93,8 @@ Rules:
 - **Inputs and outputs are JSON-serializable.** Definitions come from JSON. No compiled regexes, pids, refs or funs — a tool that needs a compiled form compiles it itself.
 - **Retry inside the tool, never in the executor.** A network retry belongs in the tool so it re-fetches without re-running upstream steps.
 - **Shell out with MuonTrap, not `System.cmd`** — timeouts, and no orphaned OS processes when the task dies.
-- **Declare whether the tool is deterministic** (planned `deterministic?/0`). A tool that calls a model, reads the clock or hits a changing source is not. Don't claim otherwise to make a workflow look better.
+- **Declare `deterministic?` and `side_effects?` in the catalog entry.** A tool that calls a model, reads the clock, makes up values or hits a changing source is not deterministic; one that changes or consumes something outside the run (a POST, a callback) has side effects. Don't claim otherwise to make a workflow look better — dry runs run side effects for real, and the review page lists them.
+- **No fixed callback keys.** A workflow that waits for a callback takes its key from `uuid@1`, so concurrent runs don't take each other's callback.
 
 ### `Tool.Regex`
 

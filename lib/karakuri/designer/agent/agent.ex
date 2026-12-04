@@ -4,9 +4,10 @@ defmodule Karakuri.Designer.Agent do
   alias Karakuri.Designer.Actions.CheckWorkflow
   alias Karakuri.Designer.Actions.ReportImpossible
   alias Karakuri.Designer.Actions.SubmitWorkflow
+  alias Karakuri.Designer.Prompt
   alias Karakuri.Designer.Session
 
-  @system_prompt """
+  @instructions """
   You design workflows. A workflow is a named list of steps; each step calls one
   step tool. You don't run anything yourself: you write a spec, test it with
   check_workflow, and revise it until it does what the requirement asks.
@@ -54,18 +55,28 @@ defmodule Karakuri.Designer.Agent do
   - Fewest steps that do the job. Every step's output is used by a later step or
   is the workflow's output.
   - Exactly one input.
-
-  Step tools (used inside a workflow)
-  - regex@1 — applies a regular expression to text and returns the matched text.
-  input:  pattern (string, PCRE; escape backslashes for JSON: "\\d+")
-        text    (string; usually ["args", …] or ["ref", …])
-  output: match   (string). If the pattern has exactly one capture group, the
-        group; otherwise the whole match.
-
-  Example step
-  { "name": "find_number", "tool": "regex@1",
-  "input": { "text": ["args", "text"], "pattern": "\\d+" } }
+  - A literal list must never start with "args" or "ref": it would be read as a ref.
+  - Steps that call external systems run for real when you check. Don't check
+  more often than needed.
+  - callback@1's "timeout" must be at most 60000.
   """
+
+  @doc """
+  The whole system prompt: the instructions above, the step tools and the API
+  reference, both generated (`Karakuri.Designer.Prompt`). Built on every request
+  by `Karakuri.Designer.Agent.RequestTransformer`, so it follows config and the
+  hidden tools at runtime.
+  """
+  def system_prompt do
+    Enum.join(
+      [
+        String.trim_trailing(@instructions),
+        "Step tools (used inside a workflow)\n\n" <> Prompt.tools(),
+        "APIs (call them with http@1)\n\n" <> Prompt.apis()
+      ],
+      "\n\n"
+    )
+  end
 
   use Jido.AI.Agent,
     name: "designer_agent",
@@ -74,11 +85,15 @@ defmodule Karakuri.Designer.Agent do
     description: "Designer agent for creating workflows and tasks.",
     tools: [CheckWorkflow, SubmitWorkflow, ReportImpossible],
     max_iterations: 8,
-    request_transformer: Karakuri.Designer.Agent.DropPreviousResponseId,
+    # A check that waits for a callback takes seconds; the default is 15 s.
+    tool_timeout_ms: 90_000,
+    request_transformer: Karakuri.Designer.Agent.RequestTransformer,
     # Haiku/Sonnet 5.5 think by default (adaptive); this turns it off. Undecided:
     # thinking may become the UI's narrative.
     # llm_opts: [provider_options: [thinking: %{type: "disabled"}]],
-    system_prompt: @system_prompt
+    # Replaced on every request by RequestTransformer with system_prompt/0. jido_ai
+    # only takes a compile-time value here, and `false` would mean its default prompt.
+    system_prompt: "Karakuri workflow designer."
 
   @impl true
   def start_agent(id), do: Karakuri.Designer.Jido.start_agent(__MODULE__, id: id)

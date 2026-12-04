@@ -1,9 +1,25 @@
 defmodule Karakuri.Toolbox do
+  @moduledoc """
+  The tool catalog: the single description of every tool, read by the compiler
+  and by the designer's prompt.
+
+  Every entry declares:
+
+    * `deterministic?` - the same input always gives the same output. False
+      for anything that calls another system or makes up values.
+    * `side_effects?` - running it changes or consumes something outside the
+      run (a POST, a callback). A dry run runs these for real.
+    * `designer?` (optional, default true) - false hides the tool from the
+      designer agent. The compiler still accepts it.
+  """
+
   def catalog do
     [
       %{
         key: "regex@1",
         module: Karakuri.Executor.Tool.Regex,
+        deterministic?: true,
+        side_effects?: false,
         description: "Regular expression tool, uses a pattern to match text",
         input: [
           pattern: [
@@ -17,7 +33,13 @@ defmodule Karakuri.Toolbox do
             doc: "Text to search. Usually a ref to a previous step's output."
           ]
         ],
-        output: %{match: [type: :string, doc: "The matched text."]},
+        output: %{
+          match: [
+            type: :string,
+            doc:
+              "With one capture group, the group; with none, the whole match. More than one group is an error."
+          ]
+        },
         example: %{
           name: "find_total",
           tool: "regex@1",
@@ -26,6 +48,9 @@ defmodule Karakuri.Toolbox do
       },
       %{
         key: "http@1",
+        module: Karakuri.Executor.Tool.Http,
+        deterministic?: false,
+        side_effects?: true,
         description:
           "HTTP client. Sends one request and returns the response body as a string. A non-2xx status fails the step.",
         input: [
@@ -56,7 +81,7 @@ defmodule Karakuri.Toolbox do
           tool: "http@1",
           input: %{
             method: "POST",
-            url: "http://localhost:4000/api/optical_level_measurements",
+            url: "#{attenuation(:api_url)}/optical_level_measurements",
             body: ["args", "request"],
             auth: "oma"
           }
@@ -64,6 +89,9 @@ defmodule Karakuri.Toolbox do
       },
       %{
         key: "json@1",
+        module: Karakuri.Executor.Tool.Json,
+        deterministic?: true,
+        side_effects?: false,
         description: "Reads one or more values out of JSON.",
         input: [
           json: [
@@ -93,8 +121,11 @@ defmodule Karakuri.Toolbox do
       },
       %{
         key: "callback@1",
+        module: Karakuri.Executor.Tool.Callback,
+        deterministic?: false,
+        side_effects?: true,
         description:
-          "Waits for an inbound request to /callbacks/<key> on this server and returns its params. Pass http://localhost:4000/callbacks/<key> as the callback URL to the service in an earlier step; a callback that arrives before this step starts is kept.",
+          "Waits for an inbound request to /callbacks/<key> on this server and returns its params. Pass #{attenuation(:callback_url)}/<key> as the callback URL to the service in an earlier step; a callback that arrives before this step starts is kept. Take the key from uuid@1, so every run waits for its own callback.",
         input: [
           key: [type: :string, required: true, doc: "Callback key, the last segment of the URL."],
           timeout: [
@@ -107,11 +138,14 @@ defmodule Karakuri.Toolbox do
         example: %{
           name: "measurement_done",
           tool: "callback@1",
-          input: %{key: "oma", timeout: 120_000}
+          input: %{key: ["ref", "callback_key", "uuid"], timeout: 60_000}
         }
       },
       %{
         key: "template@1",
+        module: Karakuri.Executor.Tool.Template,
+        deterministic?: true,
+        side_effects?: false,
         description:
           "Builds a string, e.g. a URL or a JSON request body, by filling the placeholders {a} to {e} in a template with values. Nothing else in the template is special, so JSON braces need no escaping.",
         input:
@@ -137,23 +171,46 @@ defmodule Karakuri.Toolbox do
           name: "details_url",
           tool: "template@1",
           input: %{
-            template: "http://localhost:4000/api/optical_level_measurements/{a}",
+            template: "#{attenuation(:api_url)}/optical_level_measurements/{a}",
             a: ["ref", "measurement_id", "value"]
           }
         }
       },
+      %{
+        key: "uuid@1",
+        module: Karakuri.Executor.Tool.Uuid,
+        deterministic?: false,
+        side_effects?: false,
+        description:
+          "Makes a new random UUID on every run. Use it as a callback key, so each run waits for its own callback.",
+        input: [],
+        output: %{
+          uuid: [
+            type: :string,
+            doc: "A random UUID, e.g. \"7c9e6679-7425-40de-944b-e07fc1f90ae7\"."
+          ]
+        },
+        example: %{name: "callback_key", tool: "uuid@1", input: %{}}
+      },
       attenuation_entry(
         "attenuation_composite@1",
+        Karakuri.Executor.Tool.AttenuationComposite,
         "Built from http@1, json@1, template@1 and callback@1."
       ),
-      attenuation_entry("attenuation_elixir@1", "Written in Elixir.")
+      # Decision 8: the agent sees the composite tool only; both run hand-built workflows.
+      "attenuation_elixir@1"
+      |> attenuation_entry(Karakuri.Executor.Tool.AttenuationElixir, "Written in Elixir.")
+      |> Map.put(:designer?, false)
     ]
   end
 
   # the two attenuation tools are interchangeable implementations, compared side by side
-  defp attenuation_entry(key, implementation) do
+  defp attenuation_entry(key, module, implementation) do
     %{
       key: key,
+      module: module,
+      deterministic?: false,
+      side_effects?: true,
       description:
         "Optical level measurement of one port through the OMA Attenuation API. Requests the measurement, waits for its callback and returns the levels of both site ends. " <>
           implementation,
@@ -190,4 +247,15 @@ defmodule Karakuri.Toolbox do
   end
 
   def tool_keys, do: Enum.map(catalog(), & &1.key)
+
+  @doc "The entry of the tool implemented by `module`."
+  def entry_for_module(module) do
+    case Enum.find(catalog(), &(&1.module == module)) do
+      nil -> :error
+      entry -> {:ok, entry}
+    end
+  end
+
+  # Examples point at the configured API, so the model copies working URLs.
+  defp attenuation(key), do: Application.fetch_env!(:karakuri, :attenuation)[key]
 end

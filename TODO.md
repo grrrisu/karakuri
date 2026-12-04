@@ -1,9 +1,13 @@
 # Karakuri — TODO
 
-Last reviewed against `designer-workflow-2` @ `032c626` on 2026-12-04. Concept lives in [KARAKURI.md](KARAKURI.md). Done and fixed items are removed; git history and the `.project` outcomes have them.
+Last reviewed against `design-fano-like` @ `473835c` (plus the OMA designer changes) on 2026-12-04. Concept lives in [KARAKURI.md](KARAKURI.md). Done and fixed items are removed; git history and the `.project` outcomes have them.
 
 ## Decided
 
+- **2026-12-04 — The second demo is the optical level measurement** against the mock OMA Attenuation API (KARAKURI.md › Demo).
+- **2026-12-04 — Dry runs are real.** A check calls the (mock) API for real; nothing is stubbed. Tools declare `deterministic?` and `side_effects?`; the prompt and the review page show them, nothing else acts on them yet.
+- **2026-12-04 — A literal list starting with `"args"`/`"ref"` is always a ref**, for every param type. The prompt forbids such literals instead of the compiler rejecting tools.
+- **2026-12-04 — The agent's prompt is generated at runtime** from the catalog and `priv/designer/apis/*.md`, swapped in by `Designer.Agent.RequestTransformer`.
 - **2026-12-04 — Save refuses name collisions**, never overwrites; the user may rename (only the name, never the steps). The model's name must pass the same rule (`Designer.valid_name?/1`).
 - **2026-12-04 — The dry run shows on review** via `workflow_steps`; each check also appears in the design timeline.
 - **2026-12-04 — Thinking stays on**; the UI shows it as a collapsed "Reasoning" block. The off switch is commented out in `Designer.Agent`.
@@ -22,16 +26,14 @@ Last reviewed against `designer-workflow-2` @ `032c626` on 2026-12-04. Concept l
 
 **4. Are tools `Jido.Action`s?** Tempting: actions bring schema validation and convert to LLM tool format, which is what `Toolbox` hand-builds. But the executor would then depend on `jido_action`. Recommendation: no for the PoC; keep `Karakuri.Executor.Tool` and `Toolbox` as they are.
 
-**5. The second demo.**
-
 **6. `Karakuri.Executor.Server` and the no-Phoenix rule.** The docs narrow the rule to the interpreter and its data, with `Server` as the one PubSub user. Decide before the boundary check exists (see Later): "nothing under `Karakuri.Executor` references Phoenix" is a one-line xref check; "nothing except `Server`" needs an exception list. Alternative: move the Server out (`Karakuri.Runner`?).
 
-**8. Domain tools: composite definition or Elixir?** Since 2026-12-04 both exist side by side with the same input and output: `attenuation_composite@1` (a workflow definition of `template@1`/`http@1`/`json@1`/`callback@1`, run by `Tool.Composite`) and `attenuation_elixir@1` (a `with` chain calling the same tools). Keep both until it's clear where it goes. Composite: the next domain tool is data, and could come from JSON once the compiler exists, or from the designer. Elixir: shorter, can compute, and custom steps in between (retry on "already running", polling fallback when no callback, pre/post comparison) are plain code. Either way the inner steps are invisible in the execution today; a trace inside the step record would fix that for both without breaking the one-to-one step rule.
+**8. Domain tools: composite definition or Elixir?** *For the agent, decided 2026-12-04:* it sees `attenuation_composite@1` only; `attenuation_elixir@1` has `designer?: false` and stays for hand-built workflows. The question below is still open for how the next domain tool is built. Since 2026-12-04 both exist side by side with the same input and output: `attenuation_composite@1` (a workflow definition of `template@1`/`http@1`/`json@1`/`callback@1`, run by `Tool.Composite`) and `attenuation_elixir@1` (a `with` chain calling the same tools). Keep both until it's clear where it goes. Composite: the next domain tool is data, and could come from JSON once the compiler exists, or from the designer. Elixir: shorter, can compute, and custom steps in between (retry on "already running", polling fallback when no callback, pre/post comparison) are plain code. Either way the inner steps are invisible in the execution today; a trace inside the step record would fix that for both without breaking the one-to-one step rule.
 
 ## Next — in order
 
-1. **`Toolbox.catalog/0` is the only tool list** — generate the agent prompt's "Step tools" block from it at compile time, and delete the unused, stale `lib/karakuri/designer/system_prompt.md` (it still teaches the rejected `"{args.text}"` ref form).
-2. **Second demo** (decision 5).
+1. **Base URLs out of saved workflows** (O1).
+2. **Ref types in the compiler** (O2).
 
 ## Bugs
 
@@ -50,6 +52,18 @@ Last reviewed against `designer-workflow-2` @ `032c626` on 2026-12-04. Concept l
 - **P3. jido_ai 2.4.0 + req_llm 1.28.0 break every Anthropic request after the first LLM call:** the runner sends `previous_response_id` back as a provider option and the Anthropic provider rejects it. Worked around with `Designer.Agent.DropPreviousResponseId` (a `request_transformer`). Remove it when a jido_ai release only sets the option for providers that support it.
 - **R4. Name.** In Elixir, `Registry` means a process registry, and `alias Karakuri.Designer.Registry` shadows the stdlib `Registry`. If sessions become one process each, the names collide. `Designer.Sessions` would say what it is.
 - **R5. `get_and_update/3` returns the updated value**, while `Map.get_and_update`, `Agent.get_and_update` etc. return `{get, update}`. `update_session/3` would avoid the surprise.
+
+### OMA designer
+
+From the two real-model runs of demo 2 on 2026-12-04 (`.project/2026-12-04-oma-designer-outcome.md`).
+
+- **O1. Saved workflows carry the API's base URL as a literal.** The API reference in the prompt gives `{api_url}` filled from config, and the model copies it into `http@1` and `template@1` literals (`http://localhost:4001/api/…` in the runs). The workflow then only works in the environment it was designed in. Proposal: name base URLs in config like credentials — `http@1` takes `api: "oma"` and a path — or a tool that returns a configured URL by name.
+- **O2. The compiler doesn't check ref types.** `"port": ["ref", "fields", "values"]` (a list) into a string param compiles, then fails at run time with the tool's own message. Both sides are declared in the catalog; reject when neither is `:any` and they differ.
+- **O3. Tool input errors are vague.** The attenuation tools answer "device and port are required" when `port` is a list. Say which param is wrong and what arrived.
+- **O4. A JSON sample is read as several args.** In both runs the first check was spent on `["args", "device"]` / `["args", "port"]`. Not fixed (no prompt tuning in this step); a line saying "the sample is one string; unpack JSON with json@1" would likely save that check.
+- **O5. The output was the whole `results`, not rx + status.** Both runs returned the full result objects instead of the rx levels with their status. A superset, so the reviewer has to notice. Possibly a prompt rule: "output exactly what the requirement asks for".
+- **O6. The compiler's "unknown tool" message lists every tool,** hidden ones included (`attenuation_elixir@1`), so the agent can learn about tools it shouldn't use. The compiler is executor-side and doesn't know about the designer's view; the designer could filter the message, or pass its catalog to `compile/2`.
+- **O7. `side_effects?` is shown, not enforced.** Against a real API a check would really act. See Later.
 
 ### Executor
 
@@ -70,7 +84,7 @@ Last reviewed against `designer-workflow-2` @ `032c626` on 2026-12-04. Concept l
 - File inputs, `pdf2text`, blob refs instead of raw payloads.
 - `failure_kind` on the designer session (never compiled / dry run kept failing / model errored).
 - Deterministic flag per workflow, shown in the UI.
-- Side-effecting tools: the dry run would fire them on sample data. Needs a `side_effects?` declaration and a stub or refusal.
+- Side-effecting tools against real APIs: the dry run fires them on sample data. `side_effects?` is declared (2026-12-04); a stub or a refusal per environment is still missing.
 - Approved extracted values recorded as the fixture's expected output → regression test.
 - Compile-time boundary check that the executor doesn't reference `Phoenix.*` / `KarakuriWeb` / designer (decision 6).
 - Anthropic prompt caching for the system prompt and catalog (~4k input tokens per turn, resent every turn).

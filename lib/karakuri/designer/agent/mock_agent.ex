@@ -9,6 +9,8 @@ defmodule Karakuri.Designer.Agent.MockAgent do
     first event, then goes on with one of the scenarios below
   - contains "impossible": calls `report_impossible`
   - contains "give up": one failing check, then ends without submitting
+  - contains "optical": checks and submits an optical level measurement
+    (`json@1` → `attenuation_composite@1`); the dry runs call the OMA API for real
   - otherwise: an invalid check, a passing check, then `submit_workflow`
   """
   @behaviour Karakuri.Designer.Agent.Behaviour
@@ -33,6 +35,30 @@ defmodule Karakuri.Designer.Agent.MockAgent do
               })
 
   @invalid_spec String.replace(@valid_spec, "regex@1", "regexp@1")
+
+  # Demo 2; the sample is a JSON request like {"device": "ipd-504", "port": "2"}.
+  @optical_spec Jason.encode!(%{
+                  name: "measure_optical_levels",
+                  input: "request",
+                  steps: [
+                    %{
+                      name: "device",
+                      tool: "json@1",
+                      input: %{json: ["args", "request"], paths: "device"}
+                    },
+                    %{
+                      name: "port",
+                      tool: "json@1",
+                      input: %{json: ["args", "request"], paths: "port"}
+                    },
+                    %{
+                      name: "measure",
+                      tool: "attenuation_composite@1",
+                      input: %{device: ["ref", "device", "value"], port: ["ref", "port", "value"]}
+                    }
+                  ],
+                  output: ["ref", "measure", "status_messages"]
+                })
 
   # The events are a lazy stream, like the real agent's: each tool call runs
   # while the task consumes the stream, between its :tool_started and
@@ -162,6 +188,12 @@ defmodule Karakuri.Designer.Agent.MockAgent do
 
       requirement =~ "give up" ->
         [{CheckWorkflow, %{spec: @invalid_spec}}]
+
+      requirement =~ "optical" ->
+        [
+          {CheckWorkflow, %{spec: @optical_spec}},
+          {SubmitWorkflow, %{spec: @optical_spec}}
+        ]
 
       true ->
         [

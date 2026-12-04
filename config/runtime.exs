@@ -52,6 +52,17 @@ end
 config :karakuri, KarakuriWeb.Endpoint,
   http: [port: String.to_integer(System.get_env("PORT", "4000"))]
 
+# The attenuation tools call the mock API on this server, so its URLs follow the
+# port. Otherwise a second server on another port would call the first one, and
+# the callbacks would land there.
+if config_env() != :test and System.get_env("PORT") do
+  base_url = "http://localhost:#{System.get_env("PORT")}"
+
+  config :karakuri, :attenuation,
+    api_url: "#{base_url}/api",
+    callback_url: "#{base_url}/callbacks"
+end
+
 if config_env() == :prod do
   database_url =
     System.get_env("DATABASE_URL") ||

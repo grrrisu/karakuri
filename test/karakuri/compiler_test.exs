@@ -219,6 +219,80 @@ defmodule Karakuri.CompilerTest do
     end
   end
 
+  describe "param types" do
+    # One optional param per type, so each test sets only the param it checks.
+    @typed_entry %{
+      key: "typed@1",
+      module: RegexTool,
+      input:
+        for(
+          type <- [:string, :integer, :number, :boolean, :map, :list, :any],
+          do: {type, [type: type, required: false]}
+        ),
+      output: %{match: [type: :string]}
+    }
+
+    defp typed(input) do
+      spec = %{
+        "name" => "typed",
+        "input" => "text",
+        "steps" => [%{"name" => "a", "tool" => "typed@1", "input" => input}],
+        "output" => ["ref", "a", "match"]
+      }
+
+      Compiler.compile(spec, catalog: [@typed_entry])
+    end
+
+    for {param, good, bad, expected} <- [
+          {"string", "x", 1, "a string"},
+          {"integer", 60_000, 1.5, "an integer"},
+          {"number", 1.5, "1.5", "a number"},
+          {"boolean", false, "false", "a boolean"},
+          {"map", %{"a" => 1}, [1], "an object"},
+          {"list", [1, 2], %{"a" => 1}, "an array"}
+        ] do
+      test "#{param}: a correct literal passes, a wrong one is named" do
+        assert {:ok, _workflow} = typed(%{unquote(param) => unquote(Macro.escape(good))})
+
+        assert {:error, [~s|step "a": param "#{unquote(param)}" must be #{unquote(expected)}|]} ==
+                 typed(%{unquote(param) => unquote(Macro.escape(bad))})
+      end
+    end
+
+    test "number takes integers too" do
+      assert {:ok, _workflow} = typed(%{"number" => 3})
+    end
+
+    test "any takes every literal" do
+      for value <- ["x", 1, 1.5, true, nil, %{"a" => 1}, [1]] do
+        assert {:ok, _workflow} = typed(%{"any" => value})
+      end
+    end
+
+    test "a literal list starting with \"ref\" is read as a ref, also for list and any" do
+      for param <- ["list", "any"] do
+        assert {:error,
+                [
+                  ~s|step "a": param "#{param}": malformed ref ["ref", "x"] (expected ["ref", "<step>", "<field>"])|
+                ]} == typed(%{param => ["ref", "x"]})
+      end
+    end
+
+    test "a type the compiler doesn't know is an error, not a crash" do
+      entry = %{@typed_entry | input: [when: [type: :date, required: true]]}
+
+      spec = %{
+        "name" => "typed",
+        "input" => "text",
+        "steps" => [%{"name" => "a", "tool" => "typed@1", "input" => %{"when" => "today"}}],
+        "output" => ["ref", "a", "match"]
+      }
+
+      assert {:error, [~s|step "a": param "when" has an unsupported type in the catalog|]} ==
+               Compiler.compile(spec, catalog: [entry])
+    end
+  end
+
   describe "refs" do
     test "unknown arg" do
       assert ~s|step "a": unknown arg "foo" (available: text)| in errors(

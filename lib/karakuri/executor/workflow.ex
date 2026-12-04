@@ -38,11 +38,15 @@ defmodule Karakuri.Executor.Workflow do
   end
 
   @doc """
-  Measures the optical levels of one port through the (mock) OMA Attenuation
-  API on this server. Input: `{"device": "ipd-504", "port": "2"}`.
+  Measures the optical levels of one port through the OMA Attenuation API
+  (`config :karakuri, :attenuation`, the mock on this server by default) with
+  generic tools only. Input: `{"device": "ipd-504", "port": "2"}`.
+
+  The callback key comes from `uuid@1`, so concurrent runs each get their own
+  callback.
   """
   def example_oma_attenuation() do
-    base_url = "http://localhost:4000"
+    config = Application.fetch_env!(:karakuri, :attenuation)
 
     steps = [
       %Step{
@@ -56,15 +60,26 @@ defmodule Karakuri.Executor.Workflow do
         input: %{json: {:args, "request"}, paths: "port"}
       },
       %Step{
+        name: "callback_key",
+        tool: Karakuri.Executor.Tool.Uuid,
+        input: %{}
+      },
+      %Step{
+        name: "callback_url",
+        tool: Karakuri.Executor.Tool.Template,
+        input: %{template: "#{config[:callback_url]}/{a}", a: {:ref, "callback_key", :uuid}}
+      },
+      %Step{
         name: "request_body",
         tool: Karakuri.Executor.Tool.Template,
         input: %{
           template:
             ~s({"optical_level_measurement": {"access_device": {a}, "access_interface": {b}, ) <>
-              ~s("callback_url": "#{base_url}/callbacks/oma"}}),
+              ~s("callback_url": {c}}}),
           encoding: "json",
           a: {:ref, "device", :value},
-          b: {:ref, "port", :value}
+          b: {:ref, "port", :value},
+          c: {:ref, "callback_url", :text}
         }
       },
       %Step{
@@ -72,15 +87,15 @@ defmodule Karakuri.Executor.Workflow do
         tool: Karakuri.Executor.Tool.Http,
         input: %{
           method: "POST",
-          url: "#{base_url}/api/optical_level_measurements",
+          url: "#{config[:api_url]}/optical_level_measurements",
           body: {:ref, "request_body", :text},
-          auth: "oma"
+          auth: config[:auth]
         }
       },
       %Step{
         name: "measurement_done",
         tool: Karakuri.Executor.Tool.Callback,
-        input: %{key: "oma", timeout: 120_000}
+        input: %{key: {:ref, "callback_key", :uuid}, timeout: config[:timeout]}
       },
       %Step{
         name: "measurement_id",
@@ -91,14 +106,14 @@ defmodule Karakuri.Executor.Workflow do
         name: "details_url",
         tool: Karakuri.Executor.Tool.Template,
         input: %{
-          template: "#{base_url}/api/optical_level_measurements/{a}",
+          template: "#{config[:api_url]}/optical_level_measurements/{a}",
           a: {:ref, "measurement_id", :value}
         }
       },
       %Step{
         name: "details",
         tool: Karakuri.Executor.Tool.Http,
-        input: %{url: {:ref, "details_url", :text}, auth: "oma"}
+        input: %{url: {:ref, "details_url", :text}, auth: config[:auth]}
       },
       %Step{
         name: "levels",

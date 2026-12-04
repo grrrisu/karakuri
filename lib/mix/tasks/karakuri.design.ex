@@ -12,6 +12,12 @@ defmodule Mix.Tasks.Karakuri.Design do
     * `--mock` - use the scripted `MockAgent` instead of the real agent.
       Without it, the real agent is used, whatever `MOCK_AGENT` says.
     * `--dump path` - write the whole session to `path` (`inspect/2`, no limits)
+    * `--generic-only` - hide `attenuation_composite@1` from the agent too, so it
+      has only the generic tools
+
+  The task serves the endpoint itself (without asset watchers): dry runs that
+  call the mock OMA API need its callbacks to reach this VM. Stop
+  `mix phx.server` first, it uses the same port.
   """
 
   use Mix.Task
@@ -21,8 +27,15 @@ defmodule Mix.Tasks.Karakuri.Design do
   alias Karakuri.Designer.Registry
   alias Karakuri.Designer.Session
 
-  @switches [sample: :string, sample_file: :string, mock: :boolean, dump: :string]
-  @timeout 120_000
+  @switches [
+    sample: :string,
+    sample_file: :string,
+    mock: :boolean,
+    dump: :string,
+    generic_only: :boolean
+  ]
+  # a check that waits for a callback takes seconds
+  @timeout 300_000
 
   @impl true
   def run(argv) do
@@ -41,6 +54,11 @@ defmodule Mix.Tasks.Karakuri.Design do
     end
 
     Application.put_env(:karakuri, :designer_agent_module, agent_module)
+
+    if opts[:generic_only],
+      do: Application.put_env(:karakuri, :designer_hidden_tools, ["attenuation_composite@1"])
+
+    serve_endpoint()
     Mix.Task.run("app.start")
 
     started_at = System.monotonic_time(:millisecond)
@@ -55,6 +73,17 @@ defmodule Mix.Tasks.Karakuri.Design do
         else: "#{Designer.Agent.model()} → #{Jido.AI.resolve_model(Designer.Agent.model())}"
 
     session |> report(model, elapsed) |> Enum.join("\n") |> Mix.shell().info()
+  end
+
+  # Like `mix phx.server`, but without the esbuild/tailwind watchers.
+  defp serve_endpoint do
+    config = Application.get_env(:karakuri, KarakuriWeb.Endpoint, [])
+
+    Application.put_env(
+      :karakuri,
+      KarakuriWeb.Endpoint,
+      Keyword.merge(config, server: true, watchers: [])
+    )
   end
 
   defp requirement!([requirement]), do: requirement
@@ -128,6 +157,7 @@ defmodule Mix.Tasks.Karakuri.Design do
     [
       "model:   #{model}",
       "status:  #{session.status}#{if session.reason, do: " (#{session.reason})"}",
+      "tools:   #{Enum.map_join(Karakuri.Designer.Prompt.catalog(), ", ", & &1.key)}",
       "checks:  #{budget - session.checks_left} of #{budget} used",
       "attempts:"
     ] ++
