@@ -17,7 +17,7 @@ defmodule Karakuri.Executor.OmaAttenuationWorkflowTest do
     workflow = Workflow.example_oma_attenuation()
     request = ~s({"device": "ipd-504", "port": "2"})
 
-    execution = Executor.execute(workflow, %{request: request})
+    execution = Executor.execute(workflow, %{"request" => request})
 
     assert execution.status == :completed
     assert length(execution.steps) == length(workflow.steps)

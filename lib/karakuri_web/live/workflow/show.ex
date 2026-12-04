@@ -88,20 +88,6 @@ defmodule KarakuriWeb.WorkflowLive.Show do
     end
   end
 
-  def render(%{workflow: nil} = assigns) do
-    ~H"""
-    <Layouts.app flash={@flash}>
-      <div id="workflow-not-found" class="flex flex-col items-start gap-3">
-        <.main_title>Workflow not found</.main_title>
-        <p>There is no workflow with this name.</p>
-        <.link navigate={~p"/workflows"} class="link">
-          <.icon name="hero-arrow-left" class="size-4" /> All workflows
-        </.link>
-      </div>
-    </Layouts.app>
-    """
-  end
-
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash}>
