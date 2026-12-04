@@ -3,7 +3,7 @@
 - Date: 2026-12-04
 - Branch: a new branch from `main` (base: `5f61a2f`)
 - Follows: `2026-12-04-designer-liveview-outcome.md`
-- When you write your outcome to `.project/2026-12-04-oma-designer-outcome.md`, **delete the previous prompt and outcome files**. `.project` only keeps the most recent prompt and outcome.
+- When you write your outcome to `.project/2026-12-04-oma-designer-outcome.md`, **delete the previous outcome file**. `.project` only keeps the most recent prompt and outcome.
 
 ---
 
