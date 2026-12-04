@@ -13,6 +13,8 @@ defmodule Karakuri.Application do
       {Task.Supervisor, name: Karakuri.Designer.TaskSupervisor},
       Karakuri.Designer.Registry,
       Karakuri.Designer.Jido,
+      {Task.Supervisor, name: Karakuri.Api.TaskSupervisor},
+      Karakuri.Api.OpticalLevelMeasurements,
       KarakuriWeb.Telemetry,
       Karakuri.Repo,
       {DNSCluster, query: Application.get_env(:karakuri, :dns_cluster_query) || :ignore},

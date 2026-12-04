@@ -41,3 +41,7 @@ config :phoenix,
   sort_verified_routes_query_params: true
 
 config :karakuri, designer_agent_module: Karakuri.Designer.Agent.MockAgent
+
+config :karakuri, Karakuri.Api.OpticalLevelMeasurements,
+  callback_delay: 0,
+  req_options: [plug: {Req.Test, Karakuri.Api.OpticalLevelMeasurements}]
