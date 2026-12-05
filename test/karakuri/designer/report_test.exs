@@ -150,6 +150,26 @@ defmodule Karakuri.Designer.ReportTest do
       assert [%{output: %{work_order: ^small}}] = report.steps
     end
 
+    test "a named output is compacted per name" do
+      big = Karakuri.Api.WorkOrder.work_order("ipd-01")
+
+      execution = %Execution{
+        status: :completed,
+        output: %{"work_order" => big, "id" => "WO-1"},
+        steps: [step("work_order", status: :completed, output: %{work_order: big, id: "WO-1"})]
+      }
+
+      named = %Workflow{
+        output: [
+          {"work_order", {:ref, "work_order", :work_order}},
+          {"id", {:ref, "work_order", :id}}
+        ]
+      }
+
+      assert %{"work_order" => "<object, " <> _, "id" => "WO-1"} =
+               Report.check({:ok, named, execution}, 1).output
+    end
+
     test "only the report shortens; the execution keeps the full value" do
       big = Karakuri.Api.WorkOrder.work_order("ipd-01")
 

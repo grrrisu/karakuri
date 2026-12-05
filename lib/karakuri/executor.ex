@@ -111,10 +111,28 @@ defmodule Karakuri.Executor do
     send(pid, {:notify, event, workflow_name, payload})
   end
 
-  defp final_output(workflow_output, executed_steps, args) do
-    case extract_input(%{result: workflow_output}, executed_steps, args) do
-      {:ok, %{result: result}} -> result
-      {:error, _reason} -> nil
+  # A single ref gives its value; named refs give a map of the names whose ref
+  # resolved (a failed run may have only some), or `nil` for none.
+  defp final_output(nil, _executed_steps, _args), do: nil
+
+  defp final_output(named, executed_steps, args) when is_list(named) do
+    named
+    |> Enum.flat_map(fn {name, ref} ->
+      case resolve(ref, executed_steps, args) do
+        {:ok, value} -> [{name, value}]
+        {:error, _problem} -> []
+      end
+    end)
+    |> case do
+      [] -> nil
+      values -> Map.new(values)
+    end
+  end
+
+  defp final_output(ref, executed_steps, args) do
+    case resolve(ref, executed_steps, args) do
+      {:ok, value} -> value
+      {:error, _problem} -> nil
     end
   end
 end

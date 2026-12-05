@@ -362,7 +362,7 @@ defmodule Karakuri.CompilerTest do
   describe "output" do
     test "a literal output" do
       assert errors(spec(%{"output" => "42"})) == [
-               ~s|workflow: output must be ["args", "<name>"] or ["ref", "<step>", "<field>"]|
+               ~s|workflow: output must be ["args", "<name>"], ["ref", "<step>", "<field>"] or an object of named refs|
              ]
     end
 
@@ -388,6 +388,68 @@ defmodule Karakuri.CompilerTest do
       assert ~s|workflow: output: malformed ref ["ref", "b"] (expected ["ref", "<step>", "<field>"])| in errors(
                spec(%{"output" => ["ref", "b"]})
              )
+    end
+  end
+
+  describe "named output" do
+    test "compiles to name and ref pairs in the spec's order" do
+      output =
+        Jason.OrderedObject.new([
+          {"rx_level", ["ref", "b", "match"]},
+          {"answer", ["ref", "a", "match"]},
+          {"text", ["args", "text"]}
+        ])
+
+      json = Jason.encode!(spec(%{"output" => output}))
+
+      assert {:ok, %Workflow{output: compiled}} = Compiler.compile(json)
+
+      assert compiled == [
+               {"rx_level", {:ref, "b", :match}},
+               {"answer", {:ref, "a", :match}},
+               {"text", {:args, "text"}}
+             ]
+    end
+
+    test "a decoded map gives the names sorted" do
+      output = %{"z" => ["ref", "b", "match"], "a" => ["ref", "a", "match"]}
+
+      assert {:ok, %Workflow{output: [{"a", _}, {"z", _}]}} =
+               Compiler.compile(spec(%{"output" => output}))
+    end
+
+    test "an empty object is invalid" do
+      assert errors(spec(%{"output" => %{}})) == ["workflow: output must not be an empty object"]
+    end
+
+    test "a literal value is invalid" do
+      assert errors(spec(%{"output" => %{"answer" => "42", "rx" => ["ref", "b", "match"]}})) == [
+               ~s|workflow: output "answer": must be a ref, ["args", "<name>"] or ["ref", "<step>", "<field>"]|
+             ]
+    end
+
+    test "a bad ref names its output, every error is collected" do
+      errors =
+        errors(
+          spec(%{
+            "output" => %{
+              "rx_level" => ["ref", "measure", "rx"],
+              "count" => ["ref", "b", "foo"],
+              "short" => ["ref", "b"]
+            }
+          })
+        )
+
+      assert ~s|workflow: output "rx_level": ref to unknown step "measure"| in errors
+
+      assert ~s|workflow: output "count": step "b" has no output field "foo" (available: match)| in errors
+
+      assert ~s|workflow: output "short": malformed ref ["ref", "b"] (expected ["ref", "<step>", "<field>"])| in errors
+    end
+
+    test "names are snake_case" do
+      assert [~s|workflow: output "Rx Level": name must be snake_case, e.g. "rx_level"|] =
+               errors(spec(%{"output" => %{"Rx Level" => ["ref", "b", "match"]}}))
     end
   end
 

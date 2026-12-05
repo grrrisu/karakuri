@@ -12,13 +12,15 @@ defmodule Karakuri.Designer.Report do
   full values.
   """
 
+  alias Karakuri.Executor.Execution
+
   @max_length 500
   @max_bytes 1_500
 
-  def check({:ok, _workflow, execution}, checks_left) do
+  def check({:ok, workflow, execution}, checks_left) do
     %{
       status: "passed",
-      output: compact(execution.output),
+      output: output(workflow.output, execution.output),
       steps: Enum.map(execution.steps, &step/1),
       checks_left: checks_left
     }
@@ -42,6 +44,12 @@ defmodule Karakuri.Designer.Report do
 
   def refused(reason), do: %{status: "refused", reason: reason}
 
+  # a named output is compacted per name, like a step's output fields
+  defp output(named, output) when is_list(named) and is_map(output),
+    do: Map.new(output, fn {name, value} -> {name, compact(value)} end)
+
+  defp output(_ref, output), do: compact(output)
+
   defp step(%{status: :failed} = step), do: %{name: step.name, error: render_error(step.error)}
 
   defp step(%{output: output} = step) when is_map(output) and not is_struct(output),
@@ -49,24 +57,11 @@ defmodule Karakuri.Designer.Report do
 
   defp step(step), do: %{name: step.name, output: truncate(step.output)}
 
-  defp render_error({:input_error, %{ref: ref, problem: problem}}),
-    do: "input_error: #{spec_ref(ref)}: #{input_problem(ref, problem)}"
+  defp render_error({:input_error, %{} = reason}),
+    do: "input_error: " <> Execution.describe_input_error(reason)
 
   defp render_error({tag, reason}) when is_atom(tag), do: "#{tag}: #{render_reason(reason)}"
   defp render_error(reason), do: render_reason(reason)
-
-  # refs as the model wrote them in the spec
-  defp spec_ref({:args, name}), do: ~s(["args", "#{name}"])
-  defp spec_ref({:ref, step, field}), do: ~s(["ref", "#{step}", "#{field}"])
-  defp spec_ref(ref), do: inspect(ref)
-
-  defp input_problem({:args, name}, :missing_arg), do: ~s(the workflow has no input "#{name}")
-  defp input_problem({:ref, step, _field}, :unknown_step), do: ~s(no earlier step "#{step}" ran)
-
-  defp input_problem({:ref, step, field}, :missing_field),
-    do: ~s(step "#{step}" has no output "#{field}")
-
-  defp input_problem(_ref, problem), do: inspect(problem)
 
   defp render_reason(reason) when is_binary(reason), do: truncate(reason)
   defp render_reason(reason), do: truncate(inspect(reason))

@@ -211,8 +211,17 @@ defmodule KarakuriWeb.DesignerLiveTest do
         assert has_element?(view, "#design-review #side-effects-note", tool)
       end
 
+      # the dry run's named outputs, and the large work order collapsed
+      assert has_element?(view, "#design-output-rx_levels")
+      assert has_element?(view, "#design-output-work_order_id", "WO-")
+      assert has_element?(view, "#workflow-step-work_order-output details summary", "map,")
+
       view |> form("#save-form", save: %{name: "ztd_predeployment"}) |> render_submit()
-      assert has_element?(view, "#saved-workflow-link[href='/workflows/ztd_predeployment']")
+
+      assert has_element?(
+               view,
+               "#saved-workflow-link[href^='/workflows/ztd_predeployment?input=']"
+             )
 
       Phoenix.PubSub.subscribe(Karakuri.PubSub, "execution_event")
       {:ok, workflow_view, _html} = live(conn, ~p"/workflows/ztd_predeployment")
@@ -222,7 +231,10 @@ defmodule KarakuriWeb.DesignerLiveTest do
       |> render_submit(%{"hostname" => hostname(), "workflow_name" => "ztd_predeployment"})
 
       assert_receive {:notify, :workflow_finished, "ztd_predeployment",
-                      %{status: :completed, output: [_, _]}},
+                      %{
+                        status: :completed,
+                        output: %{"rx_levels" => [_, _], "work_order_id" => "WO-" <> _}
+                      }},
                      5_000
 
       _ = :sys.get_state(Runner)
@@ -250,7 +262,9 @@ defmodule KarakuriWeb.DesignerLiveTest do
 
       view |> form("#save-form", save: %{name: "find_number"}) |> render_submit()
 
-      assert has_element?(view, "#saved-workflow-link[href='/workflows/find_number']")
+      # the run page, with the sample prefilled
+      path = ~p"/workflows/find_number?#{[input: @sample]}"
+      assert has_element?(view, ~s|#saved-workflow-link[href="#{path}"]|)
       refute has_element?(view, "#save-form")
 
       Registry.clear()
@@ -276,7 +290,7 @@ defmodule KarakuriWeb.DesignerLiveTest do
       refute has_element?(view, "#saved-workflow-link")
 
       view |> form("#save-form", save: %{name: "find_number_2"}) |> render_submit()
-      assert has_element?(view, "#saved-workflow-link[href='/workflows/find_number_2']")
+      assert has_element?(view, "#saved-workflow-link[href^='/workflows/find_number_2?input=']")
     end
 
     test "an invalid model name starts the field empty and needs a name", %{conn: conn} do

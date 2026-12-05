@@ -61,7 +61,12 @@ defmodule Karakuri.Designer.Agent.MockAgent do
                       input: %{device: ["ref", "device", "value"], port: ["ref", "port", "value"]}
                     }
                   ],
-                  output: ["ref", "measure", "status_messages"]
+                  # ordered, so the names keep this order in the spec's JSON
+                  output:
+                    Jason.OrderedObject.new(
+                      rx_levels: ["ref", "measure", "rx"],
+                      statuses: ["ref", "measure", "status_messages"]
+                    )
                 })
 
   # Demo 3; the sample is a hostname like ipd-mus999-olt-fh-01.
@@ -103,7 +108,12 @@ defmodule Karakuri.Designer.Agent.MockAgent do
                   input: %{id: ["ref", "work_order", "id"]}
                 }
               ],
-              output: ["ref", "measure", "results"]
+              output:
+                Jason.OrderedObject.new(
+                  rx_levels: ["ref", "measure", "rx"],
+                  statuses: ["ref", "measure", "status_messages"],
+                  work_order_id: ["ref", "work_order", "id"]
+                )
             })
 
   # The events are a lazy stream, like the real agent's: each tool call runs

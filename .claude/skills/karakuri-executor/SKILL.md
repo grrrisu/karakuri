@@ -23,7 +23,7 @@ Independence from the designer is not the same as "no external calls." A tool ma
 | `Karakuri.Toolbox` | The catalog: `@tools`, the ordered list of tool modules (the order the agent's prompt lists them in), and `catalog/0`, each module's `definition/0` plus `:module` — key, description, params, output fields, example, `deterministic?`, `side_effects?`, optional `designer?: false`. Built once into `:persistent_term` (no definition reads config). `entry_for_module/1` maps a compiled step back to its entry. |
 | `Karakuri.Compiler` | Spec JSON (string or decoded map) → `%Workflow{}`. Executor side: anything that loads a spec uses it, not only the designer. Validates in phases (shape, tools, params, refs, output) and returns `{:error, [String.t()]}` with every error of the failing phase, written for the model. |
 | `Karakuri.Designer` | Design-time context, not part of the executor. `run/2` compiles a spec and dry-runs it on the sample; its agent-facing functions are exposed to the Jido agent as tools. It never runs a stored workflow; `save_workflow` hands an accepted one to `WorkflowStore.add/2`. Its internals: skill `karakuri-designer`. |
-| `Karakuri.Executor.WorkflowStore` | Stored workflows only: `list_names/1`, `get/2`, `put/2` (seeds), `add/2` (only under a free name, `{:error, :already_exists}` otherwise, never overwrites), `reset/1`. Seeds the examples on start. No runs, no PubSub — the module persistence will back with Ecto. |
+| `Karakuri.Executor.WorkflowStore` | Stored workflows only: `list_names/1`, `get/2`, `put/2` (seeds), `add/2` (only under a free name, `{:error, :already_exists}` otherwise, never overwrites), `reset/1`. Seeds the examples on start. In memory: persistence is out of scope for the PoC. No runs, no PubSub. |
 | `Karakuri.Executor.Runner` | Runs and their records: `start/3` (`:ok \| {:error, :busy \| :not_found}`, looks the workflow up in the store), `last_execution/2`, `executions/2`. Owns the run lock, the task supervision and the `"execution_event"` broadcasts — **the only executor module that uses PubSub**. No reset. |
 
 Both take the server as an optional first argument and `name: nil` for per-test processes (`Runner` also `store:`). Neither knows about the designer — design sessions live in `Karakuri.Designer.Registry`.
@@ -49,7 +49,9 @@ A step's `input` map holds literals or refs:
 - `{:ref, "step_name", :field}` — an earlier step's output field
 - anything else — a literal, passed through
 
-`extract_input/3` resolves these against the already-executed steps, with `Enum.reduce_while` and no `raise`/`rescue`: `{:ok, input}` or `{:error, {:input_error, %{ref: ref, problem: :missing_arg | :unknown_step | :missing_field}}}`. Refs can only point backwards, because only completed steps are in scope. The workflow's `output` is resolved the same way.
+`extract_input/3` resolves these against the already-executed steps, with `Enum.reduce_while` and no `raise`/`rescue`: `{:ok, input}` or `{:error, {:input_error, %{ref: ref, problem: :missing_arg | :unknown_step | :missing_field}}}`. Refs can only point backwards, because only completed steps are in scope.
+
+The workflow's `output` is one ref, or named refs `[{name, ref}]` (names are strings, from the spec's `"output"` object, in its order). A run's output is the ref's value, or a map from name to value; a failed run keeps the names whose ref resolved, and `nil` if none did. The compiler keeps the order by decoding the output with `Jason.OrderedObject`; a spec given as a decoded map gets sorted names.
 
 In spec JSON the same refs are lists, and `Karakuri.Compiler` turns them into the tuples above:
 

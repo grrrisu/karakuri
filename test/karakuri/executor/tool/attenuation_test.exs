@@ -43,7 +43,9 @@ defmodule Karakuri.Executor.Tool.AttenuationTest do
 
         assert execution.status == :completed
         assert Enum.map(execution.steps, & &1.name) == ["device", "port", "measure"]
-        assert [_, _] = execution.output
+
+        assert %{"rx_levels" => [_, _], "statuses" => [_, _], "measurement_id" => _} =
+                 execution.output
       end
 
       test "fails the step when the API rejects the request" do

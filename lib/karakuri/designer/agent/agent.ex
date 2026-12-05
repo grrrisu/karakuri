@@ -40,8 +40,15 @@ defmodule Karakuri.Designer.Agent do
   "steps": [
   { "name": "snake_case", "tool": "<step tool key>", "input": { ... } }
   ],
-  "output": ["ref", "<step>", "<field>"]
+  "output": {
+  "<snake_case_name>": ["ref", "<step>", "<field>"],
+  ...
   }
+  }
+
+  "output" names each value the workflow returns, in the order shown to the
+  user. Each value is a whole ref. A single ref, "output": ["ref", "<step>",
+  "<field>"], is also allowed when the workflow returns one value.
 
   A step input value is either a literal or a whole ref, never part of a string:
   ["args", "<input name>"]          the workflow's input
@@ -53,6 +60,10 @@ defmodule Karakuri.Designer.Agent do
   - Step names: snake_case, unique, named after what the step produces
   ("find_total", not "step_1").
   - Fewest steps that do the job.
+  - Output the data the requirement is about: the values the steps found or
+  measured, named. When the requirement doesn't say what to return, return that
+  data, not a status like "completed". Return only what it asks for, not whole
+  objects.
   - The workflow has exactly one input. If the sample is JSON, it arrives as one
   string; read its fields with json@1.
   - A literal list must never start with "args" or "ref": it would be read as a ref.

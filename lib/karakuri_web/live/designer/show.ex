@@ -7,7 +7,7 @@ defmodule KarakuriWeb.DesignerLive.Show do
   alias KarakuriWeb.DesignerLive.Timeline
 
   import KarakuriWeb.DesignerLive.Components
-  import KarakuriWeb.WorkflowLive.Components, only: [workflow_steps: 1, format_value: 1]
+  import KarakuriWeb.WorkflowLive.Components, only: [workflow_steps: 1]
 
   @sample_preview_length 120
 
@@ -100,6 +100,15 @@ defmodule KarakuriWeb.DesignerLive.Show do
 
   defp name_rule,
     do: "Use lowercase letters, digits and underscores, starting with a letter (at most 64)."
+
+  # The run page with the sample prefilled, unless it is too long for a URL.
+  @max_prefill_bytes 2_000
+
+  defp run_path(%Session{saved_as: name, sample: sample}) do
+    if byte_size(sample) <= @max_prefill_bytes,
+      do: ~p"/workflows/#{name}?#{[input: sample]}",
+      else: ~p"/workflows/#{name}"
+  end
 
   defp try_again_path(session),
     do: ~p"/designer?#{[requirement: session.requirement, sample: session.sample]}"
@@ -263,17 +272,16 @@ defmodule KarakuriWeb.DesignerLive.Show do
       </p>
       <.dry_run_notes tools={workflow_tools(@session.workflow)} />
 
-      <.workflow_steps workflow_steps={@session.workflow.steps} execution={@session.execution}>
+      <.workflow_steps
+        workflow={@session.workflow}
+        execution={@session.execution}
+        result_id="design-output"
+      >
         <:workflow_input>
           <p class="text-sm">
             Sample input: <span class="font-mono text-base-content/70">{@preview}</span>
           </p>
         </:workflow_input>
-        <:workflow_output :let={result}>
-          <p class="text-lg">
-            Result: <strong id="design-output" class="font-mono">{format_value(result)}</strong>
-          </p>
-        </:workflow_output>
       </.workflow_steps>
 
       <div :if={@session.saved_as} id="design-saved" class="alert alert-success">
@@ -281,7 +289,7 @@ defmodule KarakuriWeb.DesignerLive.Show do
         <span>Saved as <strong>{@session.saved_as}</strong>.</span>
         <.link
           id="saved-workflow-link"
-          navigate={~p"/workflows/#{@session.saved_as}"}
+          navigate={run_path(@session)}
           class="btn btn-sm"
         >
           Open and run it

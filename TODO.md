@@ -4,8 +4,11 @@ Last reviewed against `runner` @ `8bb9613` (plus the runner refactor) on 2026-12
 
 ## Decided
 
+- **2026-12-05 — Persistence is out of scope for the PoC; the store stays in memory. Ecto/Postgres stays configured but unused.** `mix setup` / `mix test` still need a running Postgres.
+- **2026-12-05 — Workflows may have named outputs** (Z1): `"output"` is one ref or an object of named refs, compiled to `[{name, ref}]` in the spec's order; a run's output is then a map from name to value (a failed run keeps the names that resolved). The agent's prompt shows the object form and asks for the data the requirement is about, not a status, and only what it asks for.
+- **2026-12-05 — The run page shows the result and the data flow:** a result panel (status, duration, named outputs, where a failed run stopped) and step cards with each input's source and value, shared with the designer's dry run.
 - **2026-12-05 — Tools describe themselves.** Each tool module implements `definition/0` (its catalog entry); `Karakuri.Toolbox` lists the modules in prompt order and caches the catalog in `:persistent_term`.
-- **2026-12-05 — `Executor.Server` is split** into `Executor.WorkflowStore` (workflows only, storage-neutral, the module persistence will back) and `Executor.Runner` (runs, executions, broadcasts). Decision 6 is resolved: `Runner` is the only executor module that uses PubSub. Fixed on the way: E1 (input errors finish an announced step), E2 (`:workflow_finished` carries `%{status, output}`), E5, E6, S3 (update, then broadcast), S4 (the runner has no reset; a store reset doesn't touch runs).
+- **2026-12-05 — `Executor.Server` is split** into `Executor.WorkflowStore` (workflows only, in memory) and `Executor.Runner` (runs, executions, broadcasts). Decision 6 is resolved: `Runner` is the only executor module that uses PubSub. Fixed on the way: E1 (input errors finish an announced step), E2 (`:workflow_finished` carries `%{status, output}`), E5, E6, S3 (update, then broadcast), S4 (the runner has no reset; a store reset doesn't touch runs).
 - **2026-12-05 — `order` is gone** from `Workflow.Step` and `Execution.Step`; refs define the order.
 - **2026-12-05 — The generated prompt is the same on every VM boot:** `Prompt.tools/0` sorts output fields and example keys (atom-keyed map order changes between boots since OTP 26).
 - **2026-12-05 — The mock APIs are stateless** (except OMA's running measurements). The IPlan PATCH answers with the completed work order but stores nothing; a WLA ZTD start can be repeated. Failure cases come from the hostname: `-early-`, `-late-`, `-done-`, `-ztdfail-` (KARAKURI.md › Designer).
@@ -33,7 +36,6 @@ Last reviewed against `runner` @ `8bb9613` (plus the runner refactor) on 2026-12
 - **2026-12-04 — `tool_context` lands at the top level** of an Action's context; the model sends `spec` as a JSON string (decisions 1a, 1c).
 - **2026-10-22 — Arg naming:** the agent names the workflow's input; `Designer.run/2` binds the session's sample to that name. The agent never supplies the value. Arg names are strings end to end.
 - **2026-10-19 — Ref syntax:** `["args", "key"]` and `["ref", "step", "key"]`. See KARAKURI.md › Workflow definition.
-- **2026-10-19 — Keep Ecto/Postgres.** Unused, but harmless. `mix setup` / `mix test` need a running Postgres.
 - **2026-10-19 — Jido is the designer agent**, design time only: a ReAct agent that tests its own workflows through tools; the human reviews and saves.
 - **2026-10-19 — `Karakuri.Designer`** is the context; `Designer.Registry` owns sessions and agent tasks; `Karakuri.Executor.WorkflowStore` keeps workflows, `Executor.Runner` runs them (since 2026-12-05; before, one `Executor.Server`). `Designer.save_workflow` → `WorkflowStore.add` is the only call across.
 
@@ -58,6 +60,7 @@ Last reviewed against `runner` @ `8bb9613` (plus the runner refactor) on 2026-12
 - **U3. LiveView tests seed sessions with `:sys.replace_state`** on the application's Registry (`DesignerHelpers.seed_session/2`), because the pages use the global Registry. If the Registry state shape changes, update the helper.
 - **U4. The start-error flash shows `inspect(reason)`** on `/designer`. Fine for the PoC; a user-facing message once the failure cases are known (no API key, Jido start failure).
 - **U5. Sessions and their messages grow without bound** — one real design stores ~15–20 events with full `:llm_completed` data, thinking included. See Later (expire sessions).
+- **U6. Not done in the run-page step (2026-12-05):** the workflow list as cards (description, step count, last run status); Reset with a confirmation; a top nav; a Stop button for running designs (U1).
 
 ### Designer backend
 
@@ -71,7 +74,7 @@ Last reviewed against `runner` @ `8bb9613` (plus the runner refactor) on 2026-12
 
 From the two real-model runs of demo 2 on 2026-12-04 (`.project/2026-12-04-oma-designer-outcome.md`).
 
-- **O5. The output was the whole `results`, not rx + status.** Both runs returned the full result objects instead of the rx levels with their status. A superset, so the reviewer has to notice. Possibly a prompt rule: "output exactly what the requirement asks for". Seen again on 2026-12-05 (M2).
+- **O5. The output was the whole `results`, not rx + status.** Both runs returned the full result objects instead of the rx levels with their status. A superset, so the reviewer has to notice. Seen again on 2026-12-05 (M2). Addressed by the prompt rule of 2026-12-05 ("Output the data the requirement is about … Return only what it asks for, not whole objects") and named outputs; open until a real-model run confirms it.
 - **O7. `side_effects?` is shown, not enforced.** Against a real API a check would really act. See Later.
 
 ### Multi-API
@@ -79,7 +82,7 @@ From the two real-model runs of demo 2 on 2026-12-04 (`.project/2026-12-04-oma-d
 From the three real-model runs of the IPlan requirement on 2026-12-05 (`.project/2026-12-05-multi-api-platform-outcome.md`).
 
 - **M1. Decided 2026-12-05: strict gate, explained in the UI** (see Decided). Was: a guard that fails on the sample ends the session as failed. With `ipd-late-olt-fh-01` the agent's first check halted at `date_window@1`, exactly as it should. Submit needs a passing check, and the requirement isn't impossible, so the agent explained it in text and ended; the session is `failed` ("agent ended without submitting"). Options: let a dry run that halts at a guard (a catalog flag `guard?: true`) count as passing for the gate, shown as such on review; or ask for a second sample that passes the guard. Decide before demo 3, whose samples will hit guards.
-- **M2. The generic-only run returned the raw details body** (`["ref", "results", "body"]`, a JSON string) instead of the parsed results or rx + status. Same family as O5.
+- **M2. The generic-only run returned the raw details body** (`["ref", "results", "body"]`, a JSON string) instead of the parsed results or rx + status. Same family as O5; addressed by the same prompt rule, open until a real-model run confirms it.
 - **M3. The url guard covers `http@1` literals only.** A `template@1` literal that builds a full URL to a configured host, then fed into `url` as a ref, passes. Not seen in the runs: the prompt no longer shows hosts.
 - **M4. API references name APIs as written.** `priv/designer/apis/*.md` say `api: "oma"`; renaming a key in `:apis` needs the reference edited too. `prompt_test.exs` checks every configured name appears.
 
@@ -87,7 +90,6 @@ From the three real-model runs of the IPlan requirement on 2026-12-05 (`.project
 
 From the three real-model runs of demo 3 on 2026-12-05 (`.project/2026-12-05-ztd-demo-outcome.md`).
 
-- **Z1. The output is the completion state, not the measurement.** All three runs made `["ref", "complete", "state"]` (`"completed"`) the workflow's output; the measured levels show only in the step outputs. The requirement names no output, so it isn't wrong, but a run from `/workflows/<name>` then shows only "completed". Proposal: a prompt rule "when the requirement doesn't say what to return, return the data the steps produced, not a status". Same family as O5 and M2.
 - **Z3. The ESN is a literal.** Every saved demo 3 workflow carries `"ESN-POC-0001"`. Before a real WLA, the ESN needs a source: probably a characteristic of the work order's device, read with `tmf_reader@1` (a new property).
 - **Z4. `WLA_BASE_URL` isn't read.** `"wla"` in `:apis` follows `PORT` like the other mocks. For a real WLA, `runtime.exs` would take its base URL (and credentials) from the environment; the same holds for OMA and IPlan.
 - **Z5. Stateless mocks diverge from the real systems.** A real IPlan would refuse to complete a work order twice (409), and a real WLA a second start while one runs. The mocks only do that for `-done-` / `-ztdfail-` hostnames. Fine for demos; a test against a real system will see it.

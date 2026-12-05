@@ -2,9 +2,9 @@ defmodule Karakuri.Executor.WorkflowStore do
   @moduledoc """
   The stored workflows, by name, in memory. Seeded with the examples on start.
 
-  Storage only: no runs, no broadcasts. Its API is storage-neutral, so it can
-  be backed by a database without changing callers. Every function takes the
-  store as an optional first argument (`name: nil` starts one for a test).
+  Storage only: no runs, no broadcasts. Workflows live until restart;
+  persistence is out of scope for the PoC. Every function takes the store as an
+  optional first argument (`name: nil` starts one for a test).
   """
   use GenServer
 

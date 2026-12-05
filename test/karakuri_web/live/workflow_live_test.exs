@@ -133,6 +133,116 @@ defmodule KarakuriWeb.WorkflowLiveTest do
     refute has_element?(view, "#flash-info")
   end
 
+  describe "result panel and step cards" do
+    @text "I sat at my desk, stared into the garden and thought \"42 will do\" I typed it out."
+
+    defp run(conn, text) do
+      Phoenix.PubSub.subscribe(Karakuri.PubSub, "execution_event")
+      {:ok, view, _html} = live(conn, ~p"/workflows/extract_number")
+
+      view
+      |> form("#start-workflow-form")
+      |> render_submit(%{"text" => text, "workflow_name" => "extract_number"})
+
+      assert_receive {:notify, :workflow_finished, "extract_number", _payload}
+      _ = :sys.get_state(Runner)
+      view
+    end
+
+    test "before a run, the result says so and inputs show their source", %{conn: conn} do
+      # a fresh runner has no execution of the workflow
+      :sys.replace_state(Runner, &%{&1 | executions: Map.delete(&1.executions, "extract_number")})
+      {:ok, view, _html} = live(conn, ~p"/workflows/extract_number")
+
+      assert has_element?(view, "#workflow-result-not-run")
+      assert has_element?(view, "#workflow-step-number-tool", "regex@1")
+      assert has_element?(view, "#workflow-step-sentence-source-text", "← input")
+
+      assert has_element?(
+               view,
+               "#workflow-step-quote-source-text a[href='#workflow-step-sentence']",
+               "Sentence · match"
+             )
+
+      assert has_element?(view, "#workflow-step-quote-input-pattern", "\"(.+?)\"")
+      assert has_element?(view, "#workflow-step-quote-input-text", "—")
+    end
+
+    test "a completed run shows the result, durations and resolved inputs", %{conn: conn} do
+      view = run(conn, @text)
+
+      assert has_element?(view, "#workflow-result[data-status='completed']")
+      assert has_element?(view, "#workflow-result-status", "completed")
+      assert has_element?(view, "#workflow-result-value", "42")
+      assert has_element?(view, "#workflow-result-duration")
+      assert has_element?(view, "#workflow-step-number-duration")
+      assert has_element?(view, "#workflow-step-number-input-text", "42 will do")
+      assert has_element?(view, "#workflow-step-number-output", "42")
+      refute has_element?(view, "#workflow-result-stopped")
+    end
+
+    test "a failed run says where it stopped", %{conn: conn} do
+      view = run(conn, "no desk here")
+
+      assert has_element?(view, "#workflow-result[data-status='failed']")
+      assert has_element?(view, "#workflow-result-stopped a[href='#workflow-step-sentence']")
+      assert has_element?(view, "#workflow-step-sentence-error", "no match")
+      refute has_element?(view, "#workflow-result-value")
+    end
+  end
+
+  describe "input form" do
+    test "a one-line field for text, a textarea for JSON input", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/workflows/extract_number")
+      assert has_element?(view, "#start-workflow-form input#workflow-input[type='text']")
+
+      {:ok, view, _html} = live(conn, ~p"/workflows/oma_attenuation_composite")
+      assert has_element?(view, "#start-workflow-form textarea#workflow-input")
+    end
+
+    test "?input= prefills the field", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/workflows/extract_number?#{[input: "Total: 9"]}")
+      assert has_element?(view, "#workflow-input[value='Total: 9']")
+    end
+
+    test "keeps the value after Start", %{conn: conn} do
+      Phoenix.PubSub.subscribe(Karakuri.PubSub, "execution_event")
+      {:ok, view, _html} = live(conn, ~p"/workflows/extract_number")
+
+      view
+      |> form("#start-workflow-form")
+      |> render_submit(%{"text" => "no desk here", "workflow_name" => "extract_number"})
+
+      assert_receive {:notify, :workflow_finished, "extract_number", _payload}
+      _ = :sys.get_state(Runner)
+
+      assert has_element?(view, "#workflow-input[value='no desk here']")
+    end
+
+    test "Start is disabled while this workflow runs", %{conn: conn} do
+      running = %Karakuri.Executor.Execution{workflow: "extract_number", status: :in_progress}
+
+      :sys.replace_state(Runner, fn state ->
+        %{state | executions: Map.put(state.executions, "extract_number", running)}
+      end)
+
+      on_exit(fn ->
+        :sys.replace_state(
+          Runner,
+          &%{&1 | executions: Map.delete(&1.executions, "extract_number")}
+        )
+      end)
+
+      {:ok, view, _html} = live(conn, ~p"/workflows/extract_number")
+
+      assert has_element?(view, "#start-workflow[disabled]")
+      assert has_element?(view, "#workflow-result-status", "running")
+
+      {:ok, view, _html} = live(conn, ~p"/workflows/oma_attenuation_composite")
+      refute has_element?(view, "#start-workflow[disabled]")
+    end
+  end
+
   test "links to the designer", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/workflows")
     assert has_element?(view, "#new-design-link[href='/designer']")

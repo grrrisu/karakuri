@@ -1,4 +1,11 @@
 defmodule Karakuri.Executor.Workflow do
+  @moduledoc """
+  A workflow definition: a name, one input, steps and an output.
+
+  `output` is either one ref (`{:args, name}` or `{:ref, step, field}`), or
+  named refs, `[{name, ref}]` in the order they are shown, names as strings.
+  A run's output is then the ref's value, or a map from name to value.
+  """
   defstruct name: nil, steps: [], input: nil, output: nil
 
   @type t :: %__MODULE__{}
@@ -147,7 +154,11 @@ defmodule Karakuri.Executor.Workflow do
     %__MODULE__{
       name: name,
       input: "request",
-      output: {:ref, "measure", :status_messages},
+      output: [
+        {"rx_levels", {:ref, "measure", :rx}},
+        {"statuses", {:ref, "measure", :status_messages}},
+        {"measurement_id", {:ref, "measure", :measurement_id}}
+      ],
       steps: [
         %Step{
           name: "device",

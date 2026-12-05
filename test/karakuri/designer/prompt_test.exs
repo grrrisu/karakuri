@@ -72,6 +72,13 @@ defmodule Karakuri.Designer.PromptTest do
              "If the sample is JSON, it arrives as one\nstring; read its fields with json@1."
   end
 
+  test "the instructions show named outputs and ask for data, not a status" do
+    prompt = Agent.system_prompt()
+
+    assert prompt =~ ~s("<snake_case_name>": ["ref", "<step>", "<field>"])
+    assert prompt =~ "not a status like \"completed\""
+  end
+
   describe "RequestTransformer" do
     defp request(messages, provider_options \\ []) do
       %{messages: messages, llm_opts: [provider_options: provider_options], tools: [], model: nil}

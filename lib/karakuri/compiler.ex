@@ -25,6 +25,7 @@ defmodule Karakuri.Compiler do
     any: "any value"
   }
   @step_keys ~w(input name tool)
+  @output_name ~r/^[a-z][a-z0-9_]*$/
 
   @doc "The types a catalog entry may declare for params and output fields."
   def types, do: Map.keys(@types)
@@ -39,7 +40,7 @@ defmodule Karakuri.Compiler do
 
   def compile(json, opts) when is_binary(json) do
     case Jason.decode(json) do
-      {:ok, spec} -> compile(spec, opts)
+      {:ok, spec} -> compile(with_ordered_output(spec, json), opts)
       {:error, error} -> {:error, ["workflow: invalid JSON: #{Exception.message(error)}"]}
     end
   end
@@ -57,6 +58,14 @@ defmodule Karakuri.Compiler do
   end
 
   def compile(_spec, _opts), do: {:error, ["workflow: must be a JSON object"]}
+
+  # A named output keeps the spec's order, which a decoded map loses.
+  defp with_ordered_output(%{"output" => output} = spec, json) when is_map(output) do
+    {:ok, ordered} = Jason.decode(json, objects: :ordered_objects)
+    Map.put(spec, "output", ordered["output"])
+  end
+
+  defp with_ordered_output(spec, _json), do: spec
 
   # Phase 1: shape
 
@@ -261,17 +270,66 @@ defmodule Karakuri.Compiler do
     end
   end
 
-  # Phase 5: output. Must be a ref; every step is in scope.
+  # Phase 5: output. A ref, or an object of named refs; every step is in scope.
+  # The object compiles to `[{name, ref}]` in the spec's order (from a JSON
+  # string; a decoded map gives sorted names unless it is a Jason.OrderedObject).
 
   defp compile_output(spec, tools) do
-    output = spec["output"]
     all_steps = spec["steps"] |> Enum.map(& &1["name"]) |> Enum.zip(tools) |> Map.new()
+    scope = scope(spec, all_steps)
 
-    if ref?(output) do
-      with {:error, message} <- compile_ref(output, scope(spec, all_steps), "output"),
-           do: {:error, ["workflow: #{message}"]}
-    else
-      {:error, [~s|workflow: output must be ["args", "<name>"] or ["ref", "<step>", "<field>"]|]}
+    case spec["output"] do
+      %Jason.OrderedObject{values: pairs} ->
+        compile_named_output(pairs, scope)
+
+      output when is_map(output) ->
+        output |> Enum.sort() |> compile_named_output(scope)
+
+      output ->
+        if ref?(output) do
+          with {:error, message} <- compile_ref(output, scope, "output"),
+               do: {:error, ["workflow: #{message}"]}
+        else
+          {:error,
+           [
+             ~s|workflow: output must be ["args", "<name>"], ["ref", "<step>", "<field>"] or an object of named refs|
+           ]}
+        end
+    end
+  end
+
+  defp compile_named_output([], _scope),
+    do: {:error, ["workflow: output must not be an empty object"]}
+
+  defp compile_named_output(pairs, scope) do
+    pairs
+    |> Enum.map(fn {name, value} -> compile_output_ref(name, value, scope) end)
+    |> collect()
+  end
+
+  defp compile_output_ref(name, value, scope) do
+    where = ~s|output "#{name}"|
+
+    cond do
+      not (name =~ @output_name) ->
+        {:error, [~s|workflow: #{where}: name must be snake_case, e.g. "rx_level"|]}
+
+      not ref?(value) ->
+        {:error,
+         [
+           ~s|workflow: #{where}: must be a ref, ["args", "<name>"] or ["ref", "<step>", "<field>"]|
+         ]}
+
+      true ->
+        case compile_ref(value, scope, where) do
+          {:ok, ref} ->
+            {:ok, {name, ref}}
+
+          {:error, message} ->
+            if String.starts_with?(message, where),
+              do: {:error, ["workflow: #{message}"]},
+              else: {:error, ["workflow: #{where}: #{message}"]}
+        end
     end
   end
 

@@ -2,7 +2,7 @@ defmodule KarakuriWeb.DesignerLive.Components do
   use Phoenix.Component
 
   import KarakuriWeb.CoreComponents
-  import KarakuriWeb.WorkflowLive.Components, only: [output_fields: 1, format_value: 1]
+  import KarakuriWeb.WorkflowLive.Components, only: [output_fields: 1, value: 1]
 
   alias Karakuri.Toolbox
 
@@ -105,7 +105,7 @@ defmodule KarakuriWeb.DesignerLive.Components do
 
       <%= case @status do %>
         <% "passed" -> %>
-          <p>Output: <span class="font-mono">{format_value(@result.output)}</span></p>
+          <div class="flex items-baseline gap-2">Output: <.value value={@result.output} /></div>
           <.dry_run_notes id_prefix={"attempt-#{@index}-"} tools={@ran_tools} />
           <.attempt_steps steps={@result.steps} />
         <% "invalid" -> %>

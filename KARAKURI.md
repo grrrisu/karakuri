@@ -21,7 +21,7 @@ Show the loop end to end with the smallest thing that runs:
 
 If that works convincingly, it's worth following up. Anything not needed for that loop is out.
 
-**In:** workflows as data, a fixed tool catalog, a compiler that validates definitions, linear step chains, a Jido agent as designer, a LiveView UI to describe, review and run, an in-memory store. Postgres stays configured (Phoenix default) but nothing is persisted yet.
+**In:** workflows as data, a fixed tool catalog, a compiler that validates definitions, linear step chains, a Jido agent as designer, a LiveView UI to describe, review and run, an in-memory store. Persistence is out of scope for the PoC (decided 2026-12-05): workflows and executions live until restart. Ecto/Postgres stays configured (Phoenix default) but unused.
 
 **Out:** auth, triggers beyond a Run button, scheduling, branching, loops, expressions in params, agent-created tools, human editing of definitions, run history.
 
@@ -56,7 +56,7 @@ One Elixir/Phoenix application. The separation is architectural, not deployment:
 | `Karakuri.Toolbox` | The tool catalog: the ordered list of tool modules, each describing itself (`definition/0`). The single source for both compiler and designer prompt. |
 | `Karakuri.Designer` | Design-time context: `run/2` (compile + dry run, no model), the session, and the agent-facing tool functions. |
 | Designer agent (Jido) | ReAct agent. Models and tests its own workflow through `Designer` tools. |
-| `Karakuri.Executor.WorkflowStore` | Run time: the stored workflows. No runs, no PubSub; persistence will back it. |
+| `Karakuri.Executor.WorkflowStore` | Run time: the stored workflows, in memory. No runs, no PubSub. |
 | `Karakuri.Executor.Runner` | Run time: run orchestration (one at a time), the last execution per workflow, broadcasts on `"execution_event"`. |
 | `Karakuri.Designer.Registry` | Design time: sessions by id, starts and monitors agent tasks, broadcasts on `"design:<id>"`. |
 | `KarakuriWeb` | LiveView UI. |
@@ -68,7 +68,7 @@ One Elixir/Phoenix application. The separation is architectural, not deployment:
 - A workflow has a name, one input, a linear list of steps, and an output.
 - Each step calls one tool from the catalog.
 - A step's input values are **literals or whole refs** — never a template. Refs are the only ordering.
-- The workflow's output is a ref.
+- The workflow's output is a ref, or an object of named refs (decided 2026-12-05): `"output": {"rx_levels": ["ref", "measure", "rx"], "work_order_id": ["ref", "work_order", "id"]}`. Names are snake_case and keep the spec's order; each value is a whole ref. It compiles to `[{name, ref}]`, and a run's output is a map from name to value — a failed run keeps the names whose ref resolved, `nil` if none.
 - No branching, no loops, no expressions. Iteration lives inside tools: lists in, lists out. String building is a tool.
 
 **Refs** (decided 2026-10-19):
@@ -350,4 +350,4 @@ Validates in phases — shape, tool resolution, params, refs, output — and col
 
 ## Open questions
 
-- **What a workflow returns.** In all demo 3 runs the agent made the work order's new state (`"completed"`) the output, so the measured levels show only in the step outputs. The requirement doesn't say; whether the agent should ask, or the prompt should say "return the data the steps produced", is open. See TODO.md › ZTD demo.
+- **Does the output rule work?** Since 2026-12-05 the prompt shows named outputs and asks for the data the requirement is about, not a status, and only what it asks for (Z1, O5, M2). No real-model run has confirmed it yet. See TODO.md › OMA designer.

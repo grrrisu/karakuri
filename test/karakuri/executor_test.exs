@@ -83,6 +83,70 @@ defmodule Karakuri.Executor.ExecutorTest do
       assert last_step.status == :completed
     end
 
+    test "a named output is a map from name to value" do
+      workflow = %Workflow{
+        name: "named",
+        steps: [
+          %WorkflowStep{
+            name: "one",
+            tool: RegexTool,
+            input: %{text: {:args, "text"}, pattern: "\\d+"}
+          },
+          %WorkflowStep{
+            name: "two",
+            tool: RegexTool,
+            input: %{text: {:args, "text"}, pattern: "[a-z]+"}
+          }
+        ],
+        output: [{"number", {:ref, "one", :match}}, {"word", {:ref, "two", :match}}]
+      }
+
+      execution = Executor.execute(workflow, %{"text" => "The answer is 42"})
+
+      assert execution.output == %{"number" => "42", "word" => "he"}
+      assert_received {:notify, :workflow_finished, "named", %{output: %{"number" => "42"}}}
+    end
+
+    test "a failed run keeps the named outputs whose step ran" do
+      workflow = %Workflow{
+        name: "partial",
+        steps: [
+          %WorkflowStep{
+            name: "one",
+            tool: RegexTool,
+            input: %{text: {:args, "text"}, pattern: "\\d+"}
+          },
+          %WorkflowStep{
+            name: "two",
+            tool: RegexTool,
+            input: %{text: {:args, "text"}, pattern: "x"}
+          }
+        ],
+        output: [{"number", {:ref, "one", :match}}, {"x", {:ref, "two", :match}}]
+      }
+
+      execution = Executor.execute(workflow, %{"text" => "The answer is 42"})
+
+      assert execution.status == :failed
+      assert execution.output == %{"number" => "42"}
+    end
+
+    test "a named output with nothing resolved is nil" do
+      workflow = %Workflow{
+        name: "nothing",
+        steps: [
+          %WorkflowStep{
+            name: "one",
+            tool: RegexTool,
+            input: %{text: {:args, "text"}, pattern: "x"}
+          }
+        ],
+        output: [{"x", {:ref, "one", :match}}]
+      }
+
+      assert Executor.execute(workflow, %{"text" => "42"}).output == nil
+    end
+
     test "execute workflow with no match", %{workflow: workflow} do
       execution = Executor.execute(workflow, %{"text" => "No numbers here"})
       assert execution.status == :failed

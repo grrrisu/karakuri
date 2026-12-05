@@ -3,6 +3,7 @@ defmodule KarakuriWeb.WorkflowLive.Show do
 
   alias Karakuri.Executor.Runner
   alias Karakuri.Executor.WorkflowStore
+  alias KarakuriWeb.RunFormat
   import KarakuriWeb.WorkflowLive.Components
 
   def mount(_params, _session, socket) do
@@ -10,11 +11,20 @@ defmodule KarakuriWeb.WorkflowLive.Show do
       Phoenix.PubSub.subscribe(Karakuri.PubSub, "execution_event")
     end
 
-    {:ok, assign(socket, page_title: "Workflows")}
+    {:ok, assign(socket, page_title: "Workflows", input_value: "")}
   end
 
+  # ?input=… prefills the form; the designer's "Open and run it" links here with the sample.
   def handle_params(params, _uri, socket) do
-    socket = assign_workflow_and_its_lastest_execution(socket, params["workflow"])
+    socket =
+      socket
+      |> assign_workflow_and_its_lastest_execution(params["workflow"])
+      |> then(fn socket ->
+        case params["input"] do
+          input when is_binary(input) -> assign(socket, input_value: input)
+          _ -> socket
+        end
+      end)
 
     # workflows live in memory, so a saved workflow's URL is gone after a restart
     if socket.assigns.workflow do
@@ -34,11 +44,18 @@ defmodule KarakuriWeb.WorkflowLive.Show do
      socket |> put_flash(:info, "Data has been reset") |> push_navigate(to: ~p"/workflows")}
   end
 
+  # Keeps what is typed, so a re-render on a notification doesn't reset it.
+  def handle_event("change_input", params, socket) do
+    {:noreply, assign(socket, input_value: Map.get(params, socket.assigns.workflow.input, ""))}
+  end
+
   def handle_event("start_workflow", %{"workflow_name" => workflow_name} = params, socket) do
     input_key = socket.assigns.workflow.input
+    value = Map.get(params, input_key, "")
+    socket = assign(socket, input_value: value)
 
     socket =
-      case Runner.start(workflow_name, %{input_key => Map.get(params, input_key)}) do
+      case Runner.start(workflow_name, %{input_key => value}) do
         :ok ->
           flash_notification(socket, :workflow_started, workflow_name, nil)
 
@@ -105,51 +122,62 @@ defmodule KarakuriWeb.WorkflowLive.Show do
       <.reset_button />
       <.main_title>Workflow {Phoenix.Naming.humanize(@workflow.name)}</.main_title>
 
-      <.workflow_steps
-        workflow_steps={@workflow.steps}
-        execution={@execution}
-      >
+      <.workflow_steps workflow={@workflow} execution={@execution}>
         <:workflow_input>
-          <.input_form workflow={@workflow} />
+          <.input_form
+            workflow={@workflow}
+            value={@input_value}
+            running={!!@execution && @execution.status == :in_progress}
+          />
         </:workflow_input>
-        <:workflow_output :let={result}>
-          <label class="text-gray-500">Result:</label>
-          <span id="workflow-result">{format_result(result)}</span>
-        </:workflow_output>
       </.workflow_steps>
     </Layouts.app>
     """
   end
 
-  defp format_result(result) when is_binary(result) or is_nil(result), do: result
-  defp format_result(result), do: Jason.encode!(result)
+  attr :workflow, :map, required: true
+  attr :value, :string, required: true
+  attr :running, :boolean, required: true
 
   def input_form(assigns) do
     key = assigns.workflow.input
 
     assigns =
       assign(assigns,
-        label: key |> Phoenix.Naming.humanize(),
+        label: Phoenix.Naming.humanize(key),
         key: key,
+        type:
+          if(RunFormat.textarea?(assigns.workflow, assigns.value), do: "textarea", else: "text"),
         placeholder: "Enter #{key}"
       )
 
     ~H"""
-    <form id="start-workflow-form" phx-submit="start_workflow">
-      <div class="flex flex-row justify-center items-center gap-4">
+    <form id="start-workflow-form" phx-submit="start_workflow" phx-change="change_input">
+      <div class="flex flex-row items-end gap-4">
         <div class="grow">
           <.input type="hidden" name="workflow_name" value={@workflow.name} />
           <.input
-            type="textarea"
+            id="workflow-input"
+            type={@type}
             label={@label}
             name={@key}
             placeholder={@placeholder}
-            value=""
+            value={@value}
+            phx-debounce="300"
             tabindex="1"
           />
         </div>
-        <.button tabindex="2">
-          <.icon name="hero-play" class="size-4" /> Start
+        <.button
+          id="start-workflow"
+          variant="primary"
+          class="btn btn-primary mb-2"
+          disabled={@running}
+          phx-disable-with="Starting…"
+          tabindex="2"
+        >
+          <span :if={@running} class="loading loading-spinner loading-sm"></span>
+          <.icon :if={!@running} name="hero-play" class="size-4" />
+          {if @running, do: "Running…", else: "Start"}
         </.button>
       </div>
     </form>
