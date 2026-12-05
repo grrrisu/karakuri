@@ -49,8 +49,24 @@ defmodule Karakuri.Designer.Report do
 
   defp step(step), do: %{name: step.name, output: truncate(step.output)}
 
+  defp render_error({:input_error, %{ref: ref, problem: problem}}),
+    do: "input_error: #{spec_ref(ref)}: #{input_problem(ref, problem)}"
+
   defp render_error({tag, reason}) when is_atom(tag), do: "#{tag}: #{render_reason(reason)}"
   defp render_error(reason), do: render_reason(reason)
+
+  # refs as the model wrote them in the spec
+  defp spec_ref({:args, name}), do: ~s(["args", "#{name}"])
+  defp spec_ref({:ref, step, field}), do: ~s(["ref", "#{step}", "#{field}"])
+  defp spec_ref(ref), do: inspect(ref)
+
+  defp input_problem({:args, name}, :missing_arg), do: ~s(the workflow has no input "#{name}")
+  defp input_problem({:ref, step, _field}, :unknown_step), do: ~s(no earlier step "#{step}" ran)
+
+  defp input_problem({:ref, step, field}, :missing_field),
+    do: ~s(step "#{step}" has no output "#{field}")
+
+  defp input_problem(_ref, problem), do: inspect(problem)
 
   defp render_reason(reason) when is_binary(reason), do: truncate(reason)
   defp render_reason(reason), do: truncate(inspect(reason))

@@ -1,12 +1,13 @@
 defmodule Karakuri.Designer.OpticalDemoTest do
   # Demo 2. Not async: the Req.Test stubs are shared with the agent's and the
-  # runs' processes, and the saved workflow runs on the application's Server.
+  # runs' processes, and the saved workflow runs on the application's Runner.
   use ExUnit.Case, async: false
 
   alias Karakuri.Designer
   alias Karakuri.Designer.Registry
   alias Karakuri.DesignerHelpers
-  alias Karakuri.Executor.Server
+  alias Karakuri.Executor.Runner
+  alias Karakuri.Executor.WorkflowStore
 
   @requirement "Measure the optical levels of the given port and return the rx levels with their status."
 
@@ -16,8 +17,8 @@ defmodule Karakuri.Designer.OpticalDemoTest do
     Req.Test.stub(Karakuri.Executor.Tool.Http, KarakuriWeb.Endpoint)
     Req.Test.stub(Karakuri.Api.OpticalLevelMeasurements, KarakuriWeb.Endpoint)
 
-    Server.reset()
-    on_exit(fn -> Server.reset() end)
+    WorkflowStore.reset()
+    on_exit(fn -> WorkflowStore.reset() end)
 
     %{registry: start_supervised!({Registry, name: nil})}
   end
@@ -39,12 +40,14 @@ defmodule Karakuri.Designer.OpticalDemoTest do
 
     Phoenix.PubSub.subscribe(Karakuri.PubSub, "execution_event")
     request = ~s({"device": "ipd-#{System.unique_integer([:positive])}", "port": "7"})
-    assert :ok = Server.start_workflow(name, %{"request" => request})
-    assert_receive {:notify, :workflow_finished, ^name, [_, _]}, 5_000
+    assert :ok = Runner.start(name, %{"request" => request})
 
-    # a non-nil output means every step completed; the step records are stored
-    # before the broadcast, the final status only when the task's result arrives
-    execution = Server.get_last_execution(name)
+    assert_receive {:notify, :workflow_finished, ^name, %{status: :completed, output: [_, _]}},
+                   5_000
+
+    # the runner stores the final status before it broadcasts
+    execution = Runner.last_execution(name)
+    assert execution.status == :completed
     assert Enum.all?(execution.steps, &(&1.status == :completed))
     port = Enum.find(execution.steps, &(&1.name == "port"))
     assert port.output.value == "7"

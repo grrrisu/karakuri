@@ -13,6 +13,33 @@ defmodule Karakuri.Executor.Tool.IplanCompleteWorkOrder do
   @path "/tmf-api/workOrderManagement/v5/workOrder"
 
   @impl true
+  def definition do
+    %{
+      key: "iplan_complete_work_order@1",
+      deterministic?: false,
+      side_effects?: true,
+      description:
+        "Sets an IPlan work order to completed through the IPlan Work Order API (TMF697). Fails when the work order isn't inProgress.",
+      input: [
+        id: [
+          type: :string,
+          required: true,
+          doc: "Id of the work order: iplan_work_order@1's id, e.g. \"WO-ipd-mus999-olt-fh-01\"."
+        ]
+      ],
+      output: %{
+        id: [type: :string, doc: "Id of the work order."],
+        state: [type: :string, doc: "Its new state, \"completed\"."]
+      },
+      example: %{
+        name: "complete",
+        tool: "iplan_complete_work_order@1",
+        input: %{id: ["ref", "work_order", "id"]}
+      }
+    }
+  end
+
+  @impl true
   def execute(input) do
     with {:ok, id} <- Params.string(input, :id),
          {:ok, %{body: body}} <-

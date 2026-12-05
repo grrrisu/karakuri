@@ -14,6 +14,14 @@ defmodule Karakuri.Executor.Tool.AttenuationElixir do
   @api "oma"
   @path "/optical_level_measurements"
 
+  # Decision 8: the agent sees the composite tool only; both run hand-built workflows.
+  @impl true
+  def definition do
+    "attenuation_elixir@1"
+    |> Tool.AttenuationContract.definition("Written in Elixir.")
+    |> Map.put(:designer?, false)
+  end
+
   @impl true
   def execute(input) do
     with {:ok, device} <- Params.string(input, :device),

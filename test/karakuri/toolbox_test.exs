@@ -27,6 +27,24 @@ defmodule Karakuri.ToolboxTest do
     end
   end
 
+  @required [:key, :description, :input, :output, :deterministic?, :side_effects?, :example]
+
+  test "every tool module implements the behaviour and defines every required field" do
+    for module <- Toolbox.tools() do
+      behaviours = module.module_info(:attributes) |> Keyword.get_values(:behaviour)
+      assert [Karakuri.Executor.Tool] in behaviours, inspect(module)
+
+      definition = module.definition()
+      for field <- @required, do: assert(Map.has_key?(definition, field), "#{module} #{field}")
+      refute Map.has_key?(definition, :module), inspect(module)
+    end
+  end
+
+  test "keys are unique" do
+    keys = Toolbox.tool_keys()
+    assert keys == Enum.uniq(keys)
+  end
+
   test "entry_for_module/1 finds an entry by its tool module" do
     assert {:ok, %{key: "http@1"}} = Toolbox.entry_for_module(Karakuri.Executor.Tool.Http)
     assert :error = Toolbox.entry_for_module(String)

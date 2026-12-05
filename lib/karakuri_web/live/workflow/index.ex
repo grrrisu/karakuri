@@ -1,7 +1,7 @@
 defmodule KarakuriWeb.WorkflowLive.Index do
   use KarakuriWeb, :live_view
 
-  alias Karakuri.Executor.Server
+  alias Karakuri.Executor.WorkflowStore
   import KarakuriWeb.WorkflowLive.Components
 
   def mount(_params, _session, socket) do
@@ -10,13 +10,13 @@ defmodule KarakuriWeb.WorkflowLive.Index do
   end
 
   def handle_event("reset", _params, socket) do
-    Server.reset()
+    WorkflowStore.reset()
 
     {:noreply, socket |> put_flash(:info, "Data has been reset") |> assign_workflows()}
   end
 
   defp assign_workflows(socket) do
-    assign(socket, workflows: Server.get_workflow_names())
+    assign(socket, workflows: WorkflowStore.list_names())
   end
 
   def render(assigns) do

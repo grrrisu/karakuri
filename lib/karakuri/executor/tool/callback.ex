@@ -12,6 +12,31 @@ defmodule Karakuri.Executor.Tool.Callback do
   @max_timeout 600_000
 
   @impl true
+  def definition do
+    %{
+      key: "callback@1",
+      deterministic?: false,
+      side_effects?: true,
+      description:
+        "Waits for the callback on a key from callback_url@1 and returns its params. Give the service callback_url@1's url in an earlier step, then wait here on its key; a callback that arrives before this step starts is kept.",
+      input: [
+        key: [type: :string, required: true, doc: "Callback key, the last segment of the URL."],
+        timeout: [
+          type: :integer,
+          required: false,
+          doc: "Milliseconds to wait, default 60000, at most 600000."
+        ]
+      ],
+      output: %{params: [type: :map, doc: "Query and body params of the callback request."]},
+      example: %{
+        name: "measurement_done",
+        tool: "callback@1",
+        input: %{key: ["ref", "callback", "key"], timeout: 60_000}
+      }
+    }
+  end
+
+  @impl true
   def execute(%{key: key} = input) when is_binary(key) and key != "" do
     timeout = Map.get(input, :timeout, @default_timeout)
 

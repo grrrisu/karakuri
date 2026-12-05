@@ -1,5 +1,5 @@
 defmodule KarakuriWeb.DesignerLiveTest do
-  # Uses the application's Designer.Registry and Executor.Server.
+  # Uses the application's Designer.Registry, WorkflowStore and Runner.
   use KarakuriWeb.ConnCase, async: false
 
   import Phoenix.LiveViewTest
@@ -7,16 +7,15 @@ defmodule KarakuriWeb.DesignerLiveTest do
   alias Karakuri.Designer
   alias Karakuri.Designer.Registry
   alias Karakuri.DesignerHelpers
-  alias Karakuri.Executor.Server
+  alias Karakuri.Executor.Runner
+  alias Karakuri.Executor.WorkflowStore
   alias Karakuri.Executor.Workflow
 
   @sample "The answer is 42"
 
   setup do
     Registry.clear()
-    Server.reset()
-    # reset is a cast; a call makes sure it has been handled.
-    _ = Server.get_workflow_names()
+    WorkflowStore.reset()
     :ok
   end
 
@@ -222,8 +221,11 @@ defmodule KarakuriWeb.DesignerLiveTest do
       |> form("#start-workflow-form")
       |> render_submit(%{"hostname" => hostname(), "workflow_name" => "ztd_predeployment"})
 
-      assert_receive {:notify, :workflow_finished, "ztd_predeployment", [_, _]}, 5_000
-      _ = :sys.get_state(Server)
+      assert_receive {:notify, :workflow_finished, "ztd_predeployment",
+                      %{status: :completed, output: [_, _]}},
+                     5_000
+
+      _ = :sys.get_state(Runner)
       assert has_element?(workflow_view, "#workflow-result")
     end
 
@@ -259,13 +261,13 @@ defmodule KarakuriWeb.DesignerLiveTest do
       |> form("#start-workflow-form")
       |> render_submit(%{"text" => "Total: 7", "workflow_name" => "find_number"})
 
-      assert_receive {:notify, :workflow_finished, "find_number", "7"}
-      _ = :sys.get_state(Server)
+      assert_receive {:notify, :workflow_finished, "find_number", %{output: "7"}}
+      _ = :sys.get_state(Runner)
       assert has_element?(workflow_view, "#workflow-result", "7")
     end
 
     test "an existing name is a field error; another name saves", %{conn: conn} do
-      :ok = Server.add_workflow(%Workflow{name: "find_number", input: "text"})
+      :ok = WorkflowStore.add(%Workflow{name: "find_number", input: "text"})
       {view, id} = start_design(conn, "Find the number")
       assert release(id) == :completed
 

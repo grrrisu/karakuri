@@ -32,7 +32,11 @@ defmodule Karakuri.Designer.Prompt do
         input -> Enum.map(input, fn {name, opts} -> field(name, opts, required(opts)) end)
       end
 
-    outputs = Enum.map(entry.output, fn {name, opts} -> field(name, opts, nil) end)
+    # Output fields and example inputs are maps with atom keys, whose order
+    # follows atom creation since OTP 26 and so differs between VM boots. Sorted,
+    # the prompt is the same on every boot (and stays cacheable).
+    outputs =
+      entry.output |> Enum.sort() |> Enum.map(fn {name, opts} -> field(name, opts, nil) end)
 
     Enum.join(
       ["- #{entry.key}: #{entry.description}", flags(entry), "  input:"] ++
@@ -63,10 +67,20 @@ defmodule Karakuri.Designer.Prompt do
 
   # name, tool, input: the order of the spec shape
   defp example(%{name: name, tool: tool, input: input}) do
-    [name: name, tool: tool, input: input]
+    [name: name, tool: tool, input: sorted(input)]
     |> Jason.OrderedObject.new()
     |> Jason.encode!(pretty: true)
   end
+
+  defp sorted(value) when is_map(value) do
+    value
+    |> Enum.map(fn {key, value} -> {to_string(key), sorted(value)} end)
+    |> Enum.sort()
+    |> Jason.OrderedObject.new()
+  end
+
+  defp sorted(value) when is_list(value), do: Enum.map(value, &sorted/1)
+  defp sorted(value), do: value
 
   defp indent(text, prefix),
     do: text |> String.split("\n") |> Enum.map_join("\n", &(prefix <> &1))

@@ -7,7 +7,7 @@ defmodule Karakuri.Designer do
   alias Karakuri.Compiler
   alias Karakuri.Executor
   alias Karakuri.Executor.Execution
-  alias Karakuri.Executor.Server
+  alias Karakuri.Executor.WorkflowStore
   alias Karakuri.Executor.Workflow
 
   # The rule for a saved workflow's name, whether the model or the user picked it.
@@ -169,11 +169,11 @@ defmodule Karakuri.Designer do
   model's name or under `name`. Both must pass `valid_name?/1`. Renaming only changes the workflow's name, never
   its steps. An existing name is refused, never overwritten.
   """
-  def save_workflow(session_id, name \\ nil, registry \\ Registry, server \\ Server) do
+  def save_workflow(session_id, name \\ nil, registry \\ Registry, store \\ WorkflowStore) do
     with {:ok, session} <- Registry.get_session(registry, session_id),
          :ok <- savable(session),
          {:ok, name} <- workflow_name(session, name),
-         :ok <- Server.add_workflow(server, %{session.workflow | name: name}),
+         :ok <- WorkflowStore.add(store, %{session.workflow | name: name}),
          {:ok, _session} <- Registry.get_and_update(registry, session_id, &mark_saved(&1, name)) do
       {:ok, name}
     end
