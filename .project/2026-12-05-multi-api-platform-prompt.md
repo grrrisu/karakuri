@@ -148,4 +148,9 @@ Report for each run: checks used, LLM calls, input tokens with cache reads/write
 - `grep -rn "Process.sleep\|dbg\|String.to_atom" lib test` finds nothing.
 - `grep -rn "localhost" lib priv` finds nothing outside config defaults.
 - KARAKURI.md: named APIs, `callback_url@1`, guard tools (with `date_window@1` as the example), compact reports.
-- TODO.md: O1–O4 and O6 done. Add a "Next" entry: *Netcracker mock (sync ZTD predeployment with WLA, via `http@1` `api: "netcracker"`), IPlan `PATCH` to `completed`, demo 3*. Anything new goes under "Multi-API".
+- TODO.md: O1–O4 and O6 done. Add a "Next" entry for step 8, with these notes (verbatim facts from the user, 2026-12-05):
+  - **WLA mock (ZTD predeployment):** WLA is its own API (`api: "wla"` in `:apis`, base URL from `WLA_BASE_URL` in the real system). Sync call, no callback:
+    `POST /cip-routes/provisioning/ztd/<hostname>/start` with JSON body `{"sourceSystem": "access-pfm", "resourceItems": [{"resourceSerialNumber": "<esn>"}]}` and `Content-Type: application/json`. For the PoC the ESN can be any value.
+  - **IPlan `PATCH /workOrder/{id}`** with `{"state": "completed"}`; only `inProgress` work orders matter.
+  - **Demo 3:** hostname → IPlan work order → `date_window@1` → WLA ZTD start → measure the work order's port → PATCH completed.
+  Anything new goes under "Multi-API".
