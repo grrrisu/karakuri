@@ -12,8 +12,9 @@ defmodule Mix.Tasks.Karakuri.Design do
     * `--mock` - use the scripted `MockAgent` instead of the real agent.
       Without it, the real agent is used, whatever `MOCK_AGENT` says.
     * `--dump path` - write the whole session to `path` (`inspect/2`, no limits)
-    * `--generic-only` - hide `attenuation_composite@1` from the agent too, so it
-      has only the generic tools
+    * `--generic-only` - hide the domain tools (`attenuation_composite@1`,
+      `iplan_work_order@1`, `tmf_reader@1`) from the agent too, so it has only
+      the generic tools
 
   The task serves the endpoint itself (without asset watchers): dry runs that
   call the mock OMA API need its callbacks to reach this VM. Stop
@@ -34,6 +35,7 @@ defmodule Mix.Tasks.Karakuri.Design do
     dump: :string,
     generic_only: :boolean
   ]
+  @domain_tools ["attenuation_composite@1", "iplan_work_order@1", "tmf_reader@1"]
   # a check that waits for a callback takes seconds
   @timeout 300_000
 
@@ -56,7 +58,7 @@ defmodule Mix.Tasks.Karakuri.Design do
     Application.put_env(:karakuri, :designer_agent_module, agent_module)
 
     if opts[:generic_only],
-      do: Application.put_env(:karakuri, :designer_hidden_tools, ["attenuation_composite@1"])
+      do: Application.put_env(:karakuri, :designer_hidden_tools, @domain_tools)
 
     serve_endpoint()
     Mix.Task.run("app.start")

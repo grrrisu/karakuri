@@ -47,5 +47,8 @@ config :karakuri, Karakuri.Api.OpticalLevelMeasurements,
   req_options: [plug: {Req.Test, Karakuri.Api.OpticalLevelMeasurements}]
 
 config :karakuri, Karakuri.Executor.Tool.Http,
-  credentials: %{"oma" => {:basic, "karakuri:karakuri"}},
+  credentials: %{
+    "oma" => {:basic, "karakuri:karakuri"},
+    "iplan" => {:basic, "karakuri:karakuri"}
+  },
   req_options: [plug: {Req.Test, Karakuri.Executor.Tool.Http}, retry: false]

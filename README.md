@@ -51,7 +51,7 @@ mix karakuri.design "Measure the optical levels of the given port and return the
   --sample '{"device": "ipd-504", "port": "2"}'
 ```
 
-The task serves the endpoint on port 4000 itself, so the mock API and its callbacks reach the same VM as the dry run. Stop `mix phx.server` first. Options: `--mock` (scripted agent, no API key needed), `--generic-only` (hide `attenuation_composite@1`, leaving only the generic tools), `--dump path` (write the whole session to a file), `--sample-file path`.
+The task serves the endpoint on port 4000 itself, so the mock API and its callbacks reach the same VM as the dry run. Stop `mix phx.server` first. Options: `--mock` (scripted agent, no API key needed), `--generic-only` (hide the domain tools `attenuation_composite@1`, `iplan_work_order@1` and `tmf_reader@1`, leaving only the generic tools), `--dump path` (write the whole session to a file), `--sample-file path`.
 
 Ready to run in production? Please [check our deployment guides](https://phoenix.hexdocs.pm/deployment.html).
 

@@ -192,6 +192,57 @@ defmodule Karakuri.Toolbox do
         },
         example: %{name: "callback_key", tool: "uuid@1", input: %{}}
       },
+      %{
+        key: "iplan_work_order@1",
+        module: Karakuri.Executor.Tool.IplanWorkOrder,
+        deterministic?: false,
+        side_effects?: false,
+        description:
+          "Finds the CREATE_FANO work order of a device through the IPlan Work Order API (TMF697). Exactly one work order that isn't cancelled must exist for the hostname.",
+        input: [
+          hostname: [
+            type: :string,
+            required: true,
+            doc: "Hostname of the device, e.g. \"ipd-mus999-olt-fh-01\"."
+          ]
+        ],
+        output: %{
+          work_order: [type: :map, doc: "The TMF697 work order. Read it with tmf_reader@1."],
+          id: [type: :string, doc: "Id of the work order."],
+          state: [type: :string, doc: "State of the work order, e.g. \"inProgress\"."]
+        },
+        example: %{
+          name: "work_order",
+          tool: "iplan_work_order@1",
+          input: %{hostname: ["args", "hostname"]}
+        }
+      },
+      %{
+        key: "tmf_reader@1",
+        module: Karakuri.Executor.Tool.TmfReader,
+        deterministic?: true,
+        side_effects?: false,
+        description: "Reads a property out of a TMF697 work order.",
+        input: [
+          work_order: [
+            type: :any,
+            required: true,
+            doc: "The work order, e.g. iplan_work_order@1's work_order, or its JSON."
+          ],
+          property: [
+            type: :string,
+            required: true,
+            doc:
+              "What to read. Only \"port\": the first port of the work order that has a value, e.g. \"1.1.1\"."
+          ]
+        ],
+        output: %{value: [type: :any, doc: "The property's value."]},
+        example: %{
+          name: "port",
+          tool: "tmf_reader@1",
+          input: %{work_order: ["ref", "work_order", "work_order"], property: "port"}
+        }
+      },
       attenuation_entry(
         "attenuation_composite@1",
         Karakuri.Executor.Tool.AttenuationComposite,
