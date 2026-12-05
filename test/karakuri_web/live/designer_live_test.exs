@@ -77,6 +77,11 @@ defmodule KarakuriWeb.DesignerLiveTest do
       assert release(id) == :completed
     end
 
+    test "the sample hint is shown", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/designer")
+      assert has_element?(view, "#sample-hint")
+    end
+
     test "query params prefill the form", %{conn: conn} do
       {:ok, view, _html} =
         live(conn, ~p"/designer?#{[requirement: "Find the total", sample: "Total: 9"]}")
@@ -117,6 +122,8 @@ defmodule KarakuriWeb.DesignerLiveTest do
       assert release(id) == :failed
 
       assert has_element?(view, "#design-failed")
+      # its only check didn't compile, so no step failed
+      refute has_element?(view, "#failed-check")
       path = ~p"/designer?#{[requirement: "wait: Try, then give up", sample: @sample]}"
       assert has_element?(view, ~s|#try-again-link[href="#{path}"]|)
     end
@@ -182,6 +189,52 @@ defmodule KarakuriWeb.DesignerLiveTest do
       refute has_element?(view, "#side-effects-note")
       refute has_element?(view, "#nondeterministic-note")
       refute has_element?(view, "#attempt-2-side-effects-note")
+    end
+  end
+
+  describe "demo 3: ZTD predeployment" do
+    @ztd_requirement "Get the IPlan work order, check its dates, start the ZTD predeployment with WLA, measure the port and complete the work order."
+
+    setup do
+      Req.Test.set_req_test_to_shared()
+      Req.Test.stub(Karakuri.Executor.Tool.Http, KarakuriWeb.Endpoint)
+      Req.Test.stub(Karakuri.Api.OpticalLevelMeasurements, KarakuriWeb.Endpoint)
+      :ok
+    end
+
+    defp hostname(kind \\ ""), do: "ipd-#{kind}#{System.unique_integer([:positive])}-olt-fh-01"
+
+    test "designs, saves and runs the workflow", %{conn: conn} do
+      {view, id} = start_design(conn, @ztd_requirement, hostname())
+      assert release(id) == :completed
+
+      for tool <- ["wla_ztd_start@1", "attenuation_composite@1", "iplan_complete_work_order@1"] do
+        assert has_element?(view, "#design-review #side-effects-note", tool)
+      end
+
+      view |> form("#save-form", save: %{name: "ztd_predeployment"}) |> render_submit()
+      assert has_element?(view, "#saved-workflow-link[href='/workflows/ztd_predeployment']")
+
+      Phoenix.PubSub.subscribe(Karakuri.PubSub, "execution_event")
+      {:ok, workflow_view, _html} = live(conn, ~p"/workflows/ztd_predeployment")
+
+      workflow_view
+      |> form("#start-workflow-form")
+      |> render_submit(%{"hostname" => hostname(), "workflow_name" => "ztd_predeployment"})
+
+      assert_receive {:notify, :workflow_finished, "ztd_predeployment", [_, _]}, 5_000
+      _ = :sys.get_state(Server)
+      assert has_element?(workflow_view, "#workflow-result")
+    end
+
+    test "a sample whose work order is overdue fails the design and says where", %{conn: conn} do
+      {view, id} = start_design(conn, @ztd_requirement, hostname("late-"))
+      assert release(id) == :failed
+
+      assert has_element?(view, "#design-failed")
+      assert has_element?(view, "#failed-check #failed-check-step", "within_dates")
+      assert has_element?(view, "#failed-check #failed-check-error", "is after to")
+      refute has_element?(view, "#save-form")
     end
   end
 

@@ -13,8 +13,9 @@ defmodule Mix.Tasks.Karakuri.Design do
       Without it, the real agent is used, whatever `MOCK_AGENT` says.
     * `--dump path` - write the whole session to `path` (`inspect/2`, no limits)
     * `--generic-only` - hide `attenuation_composite@1` from the agent too, so it
-      wires the measurement from generic tools. The IPlan tools stay: they are
-      the only documented way to the IPlan API.
+      wires the measurement from generic tools. The IPlan and WLA tools stay:
+      `iplan_work_order@1` is the only documented way to find a work order, and
+      the other two are one call each.
 
   The task serves the endpoint itself (without asset watchers): dry runs that
   call the mock OMA API need its callbacks to reach this VM. Stop

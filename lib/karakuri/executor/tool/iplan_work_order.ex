@@ -17,13 +17,9 @@ defmodule Karakuri.Executor.Tool.IplanWorkOrder do
   @path "/tmf-api/workOrderManagement/v5/workOrder"
   @category "CREATE_FANO"
 
-  # the hostname is quoted into the filter, so a quote must not get in
-  @hostname ~r/^[A-Za-z0-9._-]+$/
-
   @impl true
   def execute(input) do
-    with {:ok, hostname} <- Params.string(input, :hostname),
-         :ok <- check_hostname(hostname),
+    with {:ok, hostname} <- Params.hostname(input, :hostname),
          {:ok, %{body: body}} <- Tool.Http.execute(%{api: @api, path: path(hostname)}),
          {:ok, work_orders} <- decode(body) do
       case work_orders do
@@ -44,12 +40,6 @@ defmodule Karakuri.Executor.Tool.IplanWorkOrder do
           {:error, "#{length(work_orders)} work orders for #{hostname}, expected one"}
       end
     end
-  end
-
-  defp check_hostname(hostname) do
-    if Regex.match?(@hostname, hostname),
-      do: :ok,
-      else: {:error, "invalid hostname #{inspect(hostname)}"}
   end
 
   defp path(hostname) do

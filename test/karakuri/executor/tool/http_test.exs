@@ -76,7 +76,7 @@ defmodule Karakuri.Executor.Tool.HttpTest do
   end
 
   test "an unknown api lists the configured ones" do
-    assert {:error, ~s|unknown api "nope" (configured: iplan, oma)|} =
+    assert {:error, ~s|unknown api "nope" (configured: iplan, oma, wla)|} =
              Http.execute(%{api: "nope", path: "/things"})
   end
 

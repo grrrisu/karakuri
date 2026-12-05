@@ -41,7 +41,8 @@ config :karakuri, :api_basic_auth, username: "karakuri", password: "karakuri"
 # never a host or a credential. By default, the mocks on this server.
 config :karakuri, :apis, %{
   "oma" => %{base_url: "http://localhost:4000/api", auth: {:basic, "karakuri:karakuri"}},
-  "iplan" => %{base_url: "http://localhost:4000/api", auth: {:basic, "karakuri:karakuri"}}
+  "iplan" => %{base_url: "http://localhost:4000/api", auth: {:basic, "karakuri:karakuri"}},
+  "wla" => %{base_url: "http://localhost:4000/wla", auth: {:basic, "karakuri:karakuri"}}
 }
 
 # Where services call back: callback_url@1 hands out <base_url>/<key>

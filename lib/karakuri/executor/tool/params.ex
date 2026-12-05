@@ -15,6 +15,19 @@ defmodule Karakuri.Executor.Tool.Params do
     end
   end
 
+  # A hostname goes into URL paths and IPlan's filter, so nothing that could
+  # break out of either (quotes, slashes, spaces) gets in.
+  @hostname ~r/^[A-Za-z0-9._-]+$/
+
+  @doc "The hostname under `key`: a non-empty string of letters, digits, `.`, `_` and `-`."
+  def hostname(input, key) do
+    with {:ok, hostname} <- string(input, key) do
+      if Regex.match?(@hostname, hostname),
+        do: {:ok, hostname},
+        else: {:error, "invalid #{key} #{inspect(hostname)}"}
+    end
+  end
+
   @doc "How a message names the type of `value`."
   def kind(value) when is_binary(value), do: "a string"
   def kind(value) when is_integer(value), do: "an integer"

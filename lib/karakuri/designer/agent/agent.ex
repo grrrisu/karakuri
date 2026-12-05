@@ -52,8 +52,7 @@ defmodule Karakuri.Designer.Agent do
   - Use only the step tools listed below. Never invent one.
   - Step names: snake_case, unique, named after what the step produces
   ("find_total", not "step_1").
-  - Fewest steps that do the job. Every step's output is used by a later step or
-  is the workflow's output.
+  - Fewest steps that do the job.
   - The workflow has exactly one input. If the sample is JSON, it arrives as one
   string; read its fields with json@1.
   - A literal list must never start with "args" or "ref": it would be read as a ref.

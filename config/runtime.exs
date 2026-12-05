@@ -61,7 +61,8 @@ if config_env() != :test and System.get_env("PORT") do
 
   config :karakuri, :apis, %{
     "oma" => %{base_url: "#{base_url}/api", auth: mock_auth},
-    "iplan" => %{base_url: "#{base_url}/api", auth: mock_auth}
+    "iplan" => %{base_url: "#{base_url}/api", auth: mock_auth},
+    "wla" => %{base_url: "#{base_url}/wla", auth: mock_auth}
   }
 
   config :karakuri, :callbacks, base_url: "#{base_url}/callbacks"

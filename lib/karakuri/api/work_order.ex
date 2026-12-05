@@ -23,6 +23,13 @@ defmodule Karakuri.Api.WorkOrder do
     * a hostname with `-late-` was to be completed yesterday: the window is over
 
   `orderDate` stays as in the example.
+
+  A hostname with `-done-` has a `completed` work order, so a search for an
+  `inProgress` one finds nothing.
+
+  `complete/2` answers a PATCH to `completed` with the completed work order,
+  but stores nothing: the next search still finds it `inProgress`, so dry runs
+  and repeated demos keep working.
   """
 
   @path "/tmf-api/workOrderManagement/v5/workOrder"
@@ -30,6 +37,8 @@ defmodule Karakuri.Api.WorkOrder do
   @example_path Path.expand("../../../priv/api/work_order.json", __DIR__)
   @external_resource @example_path
   @example @example_path |> File.read!() |> Jason.decode!()
+
+  @id ~r/^WO-([A-Za-z0-9._-]+)$/
 
   @hostname_clause ~r/^exists\(\s*\$\.workOrderItem\[\*\]\.work\.workCharacteristic\s*\?\s*\(\s*@\.name\s*==\s*"Hostname"\s*&&\s*@\.value\s*==\s*"([^"]*)"\s*\)\s*\)\s*(.*)$/s
   @state_clause ~r/^&&\s*\$\.state\s*(==|!=)\s*"(\w+)"\s*(.*)$/s
@@ -89,11 +98,43 @@ defmodule Karakuri.Api.WorkOrder do
     |> Map.merge(%{
       "id" => id,
       "href" => "#{@path}/#{id}",
+      "state" => if(hostname =~ "-done-", do: "completed", else: @example["state"]),
       "requestedStartDate" => DateTime.to_iso8601(start),
       "requestedCompletionDate" => DateTime.to_iso8601(completion)
     })
     |> Map.update!("workOrderItem", &Enum.map(&1, fn item -> put_hostname(item, hostname) end))
   end
+
+  @doc """
+  Sets the work order with `id` (`WO-<hostname>`) to the `state` in `body`,
+  which must be `"completed"`. Returns `{:ok, work_order}` without storing it,
+  or `{:error, :not_found | :bad_request | :conflict, message}`.
+  """
+  def complete(id, body, now \\ DateTime.utc_now()) do
+    with {:ok, hostname} <- hostname(id),
+         :ok <- completed_state(body),
+         %{"state" => "inProgress"} = work_order <- work_order(hostname, now) do
+      {:ok, %{work_order | "state" => "completed"}}
+    else
+      %{"state" => state} ->
+        {:error, :conflict, "work order is #{state}, expected inProgress"}
+
+      error ->
+        error
+    end
+  end
+
+  defp hostname(id) do
+    case Regex.run(@id, id) do
+      [_, hostname] -> {:ok, hostname}
+      nil -> {:error, :not_found, "work order #{id} not found"}
+    end
+  end
+
+  defp completed_state(%{"state" => "completed"}), do: :ok
+
+  defp completed_state(_body),
+    do: {:error, :bad_request, "only state completed is supported"}
 
   @hour 3_600
   @day 86_400

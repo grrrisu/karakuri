@@ -19,4 +19,23 @@ defmodule KarakuriWeb.Api.WorkOrderController do
         |> json(%{code: "400", reason: "Bad Request", message: message, "@type": "Error"})
     end
   end
+
+  def update(conn, %{"id" => id}) do
+    case WorkOrder.complete(id, conn.body_params) do
+      {:ok, work_order} ->
+        json(conn, work_order)
+
+      {:error, status, message} ->
+        code = Plug.Conn.Status.code(status)
+
+        conn
+        |> put_status(status)
+        |> json(%{
+          code: Integer.to_string(code),
+          reason: Plug.Conn.Status.reason_phrase(code),
+          message: message,
+          "@type": "Error"
+        })
+    end
+  end
 end
