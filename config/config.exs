@@ -39,7 +39,10 @@ config :karakuri, :api_basic_auth, username: "karakuri", password: "karakuri"
 
 # Credentials the http@1 tool can use by name; workflows never carry secrets
 config :karakuri, Karakuri.Executor.Tool.Http,
-  credentials: %{"oma" => {:basic, "karakuri:karakuri"}}
+  credentials: %{
+    "oma" => {:basic, "karakuri:karakuri"},
+    "iplan" => {:basic, "karakuri:karakuri"}
+  }
 
 # The OMA Attenuation API the attenuation tools call (the mock on this server)
 config :karakuri, :attenuation,
@@ -47,6 +50,11 @@ config :karakuri, :attenuation,
   callback_url: "http://localhost:4000/callbacks",
   auth: "oma",
   timeout: 120_000
+
+# The IPlan Work Order API the iplan_work_order@1 tool calls (the mock on this server)
+config :karakuri, :iplan,
+  api_url: "http://localhost:4000/api",
+  auth: "iplan"
 
 config :karakuri, Karakuri.Mailer, adapter: Swoosh.Adapters.Local
 
