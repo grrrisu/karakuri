@@ -1,0 +1,459 @@
+{
+  "id": "WO-ipd-mus999-olt-fh-01",
+  "href": "/tmf-api/workOrderManagement/v5/workOrder/WO-ipd-mus999-olt-fh-01",
+  "@type": "WorkOrder",
+  "state": "inProgress",
+  "category": "CREATE_FANO",
+  "priority": "3",
+  "orderDate": "2026-07-01T06:00:00.000Z",
+  "description": "Create FANO and Links",
+  "relatedParty": [
+    {
+      "role": "BusinessPartner",
+      "@type": "RelatedPartyOrPartyRole",
+      "partyOrPartyRole": {
+        "id": "HUAWEI",
+        "name": "HUAWEI",
+        "@type": "PartyRef",
+        "@referredType": "Individual"
+      }
+    }
+  ],
+  "workOrderItem": [
+    {
+      "id": "565",
+      "work": {
+        "id": "565",
+        "name": "Add Device",
+        "@type": "Work",
+        "place": [
+          {
+            "role": "string",
+            "@type": "RelatedPlaceRefOrValue",
+            "place": {
+              "id": "SID000000MOCK01",
+              "code": "999MUS",
+              "@type": "GeographicSite",
+              "place": [
+                {
+                  "id": "90000001",
+                  "city": "Musterhausen",
+                  "@type": "GeographicAddress",
+                  "country": "Switzerland",
+                  "locality": "Musterhausen",
+                  "postcode": "9999",
+                  "streetNr": "100",
+                  "streetName": "Mustergasse",
+                  "stateOrProvince": "XX"
+                },
+                {
+                  "id": "90000001",
+                  "name": "999MUS",
+                  "type": "Point",
+                  "@type": "GeoJsonPoint",
+                  "coordinates": [
+                    46.8,
+                    8.2
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "workType": "Install Device",
+        "description": "Build Device in the CO",
+        "workPriority": "3",
+        "workCharacteristic": [
+          {
+            "name": "DeviceType",
+            "@type": "StringCharacteristic",
+            "value": "CE6875",
+            "valueType": "string"
+          },
+          {
+            "name": "Hostname",
+            "@type": "StringCharacteristic",
+            "value": "ipd-mus999-olt-fh-01",
+            "valueType": "string"
+          },
+          {
+            "name": "ROOM",
+            "@type": "StringCharacteristic",
+            "value": "1.UG, U001 (US1)",
+            "valueType": "string"
+          },
+          {
+            "name": "MGST",
+            "@type": "StringCharacteristic",
+            "value": "R01 G01",
+            "valueType": "string"
+          },
+          {
+            "name": "HE",
+            "@type": "StringCharacteristic",
+            "value": "10",
+            "valueType": "string"
+          },
+          {
+            "name": "MGST Side",
+            "@type": "StringCharacteristic",
+            "value": "front",
+            "valueType": "string"
+          },
+          {
+            "name": "SpeisungA",
+            "@type": "StringCharacteristic",
+            "value": "999 AAB;RSV-T 1,R01 G01Bo; PO01",
+            "valueType": "string"
+          },
+          {
+            "name": "SpeisungB",
+            "@type": "StringCharacteristic",
+            "value": "999 AAB;RSV-T 1,R01 G01Bu; PO01",
+            "valueType": "string"
+          }
+        ]
+      },
+      "@type": "workOrderItem",
+      "action": "add",
+      "description": "DEVICE",
+      "workOrderItem": [
+        {
+          "id": "566",
+          "work": {
+            "id": "566",
+            "name": "Add Card",
+            "@type": "Work",
+            "workType": "Add Card",
+            "description": "Add Card in Device",
+            "workPriority": "3",
+            "workCharacteristic": [
+              {
+                "name": "CardType",
+                "@type": "StringCharacteristic",
+                "value": "MgtCard x52",
+                "valueType": "string"
+              },
+              {
+                "name": "Slot",
+                "@type": "StringCharacteristic",
+                "value": "0",
+                "valueType": "string"
+              }
+            ]
+          },
+          "@type": "workOrderItem",
+          "action": "add",
+          "description": "CARD",
+          "workOrderItem": [
+            {
+              "id": "570",
+              "work": {
+                "id": "570",
+                "name": "Add SFP",
+                "@type": "Work",
+                "workType": "Add SFP",
+                "description": "Add SFP in Card",
+                "workPriority": "3",
+                "workCharacteristic": [
+                  {
+                    "name": "SFPType",
+                    "@type": "StringCharacteristic",
+                    "value": "HUW-QSFP-100G-FR-SO1m",
+                    "valueType": "string"
+                  },
+                  {
+                    "name": "Port",
+                    "@type": "StringCharacteristic",
+                    "valueType": "string"
+                  }
+                ]
+              },
+              "@type": "workOrderItem",
+              "action": "add",
+              "description": "SFP",
+              "workOrderItem": [
+                {
+                  "id": "567",
+                  "work": {
+                    "id": "567",
+                    "name": "Add Link",
+                    "@type": "Work",
+                    "workType": "Add Link",
+                    "description": "Add Link to SFP",
+                    "workPriority": "3",
+                    "workCharacteristic": [
+                      {
+                        "name": "Link",
+                        "@type": "StringCharacteristic",
+                        "value": "FANO-AAG",
+                        "valueType": "string"
+                      },
+                      {
+                        "name": "CircuitId",
+                        "@type": "StringCharacteristic",
+                        "value": "Musterhausen/MUS-Musterhausen/MUS TITAN 1",
+                        "valueType": "string"
+                      },
+                      {
+                        "name": "CircuitCode",
+                        "@type": "StringCharacteristic",
+                        "value": "1000001",
+                        "valueType": "string"
+                      },
+                      {
+                        "name": "ConnectionList",
+                        "@type": "ObjectArrayCharacteristic",
+                        "value": [
+                          {
+                            "amtA": "MUS999",
+                            "amtZ": "MUS999",
+                            "neName": "ipd-mus999-s-ah-01",
+                            "unitId": "PO 0.9.4",
+                            "circuitId": "Musterhausen/MUS-Musterhausen/MUS TITAN 1",
+                            "headerType": "EQM",
+                            "verteilerA": "D-PATCH",
+                            "universalKey": 1000101,
+                            "equipmentType": "HQSFP100GFR1",
+                            "inventoryType": "MA5800T-X17",
+                            "sequenceNumber": 1,
+                            "subunitUnitKey": 20000001,
+                            "universalDescription": "STR 1 IPD-MUS999-S-AH-01 FANO"
+                          },
+                          {
+                            "amtA": "MUS999",
+                            "amtZ": "MUS999",
+                            "neIPa1": "<anon>",
+                            "neName": "ipt-mus999-b-aab-01",
+                            "unitId": "PO 0.0.0.4",
+                            "gateway1": "<anon>",
+                            "subnetm1": "255.255.254.0",
+                            "circuitId": "Musterhausen/MUS-Musterhausen/MUS TITAN 1",
+                            "headerType": "EQM",
+                            "verteilerA": "D-PATCH",
+                            "universalKey": 1000102,
+                            "equipmentType": "QSFP100GFRS",
+                            "inventoryType": "C8011-GL 2 DL4",
+                            "sequenceNumber": 2,
+                            "subunitUnitKey": 20000002,
+                            "universalDescription": "STR 2 IPT-MUS999-B-AAB-01 AAG"
+                          }
+                        ],
+                        "valueType": "object"
+                      }
+                    ]
+                  },
+                  "@type": "workOrderItem",
+                  "action": "add",
+                  "description": "Link"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "568",
+          "work": {
+            "id": "568",
+            "name": "Add Card",
+            "@type": "Work",
+            "workType": "Add Card",
+            "description": "Add Card in Device",
+            "workPriority": "3",
+            "workCharacteristic": [
+              {
+                "name": "CardType",
+                "@type": "StringCharacteristic",
+                "value": "MgtCard x52",
+                "valueType": "string"
+              },
+              {
+                "name": "Slot",
+                "@type": "StringCharacteristic",
+                "value": "1",
+                "valueType": "string"
+              }
+            ]
+          },
+          "@type": "workOrderItem",
+          "action": "add",
+          "description": "CARD",
+          "workOrderItem": [
+            {
+              "id": "571",
+              "work": {
+                "id": "571",
+                "name": "Add SFP",
+                "@type": "Work",
+                "workType": "Add SFP",
+                "description": "Add SFP in Card",
+                "workPriority": "3",
+                "workCharacteristic": [
+                  {
+                    "name": "SFPType",
+                    "@type": "StringCharacteristic",
+                    "value": "HUW-QSFP-100G-FR-SO1m",
+                    "valueType": "string"
+                  },
+                  {
+                    "name": "Port",
+                    "@type": "StringCharacteristic",
+                    "value": "1.1.1",
+                    "valueType": "string"
+                  }
+                ]
+              },
+              "@type": "workOrderItem",
+              "action": "add",
+              "description": "SFP",
+              "workOrderItem": [
+                {
+                  "id": "569",
+                  "work": {
+                    "id": "569",
+                    "name": "Add Link",
+                    "@type": "Work",
+                    "workType": "Add Link",
+                    "description": "Add Link to SFP",
+                    "workPriority": "3",
+                    "workCharacteristic": [
+                      {
+                        "name": "Link",
+                        "@type": "StringCharacteristic",
+                        "value": "FANO-AAG",
+                        "valueType": "string"
+                      },
+                      {
+                        "name": "CircuitId",
+                        "@type": "StringCharacteristic",
+                        "value": "Musterhausen/MUS-Musterhausen/MUS TITAN 2",
+                        "valueType": "string"
+                      },
+                      {
+                        "name": "CircuitCode",
+                        "@type": "StringCharacteristic",
+                        "value": "1000002",
+                        "valueType": "string"
+                      },
+                      {
+                        "name": "ConnectionList",
+                        "@type": "ObjectArrayCharacteristic",
+                        "value": [
+                          {
+                            "amtA": "MUS999",
+                            "amtZ": "MUS999",
+                            "neName": "ipd-mus999-s-ah-01",
+                            "unitId": "PO 0.10.4",
+                            "circuitId": "Musterhausen/MUS-Musterhausen/MUS TITAN 2",
+                            "headerType": "EQM",
+                            "verteilerA": "D-PATCH",
+                            "universalKey": 1000101,
+                            "equipmentType": "HQSFP100GFR1",
+                            "inventoryType": "MA5800T-X17",
+                            "sequenceNumber": 1,
+                            "subunitUnitKey": 20000003,
+                            "universalDescription": "STR 1 IPD-MUS999-S-AH-01 FANO"
+                          },
+                          {
+                            "amtA": "MUS999",
+                            "amtZ": "MUS999",
+                            "neIPa1": "<anon>",
+                            "neName": "ipt-mus999-a-aab-01",
+                            "unitId": "PO 0.0.0.4",
+                            "gateway1": "<anon>",
+                            "subnetm1": "255.255.254.0",
+                            "circuitId": "Musterhausen/MUS-Musterhausen/MUS TITAN 2",
+                            "headerType": "EQM",
+                            "verteilerA": "D-PATCH",
+                            "universalKey": 1000103,
+                            "equipmentType": "QSFP100GFRS",
+                            "inventoryType": "C8011-GL 1 DL4",
+                            "sequenceNumber": 2,
+                            "subunitUnitKey": 20000004,
+                            "universalDescription": "STR 2 IPT-MUS999-A-AAB-01 AAG"
+                          }
+                        ],
+                        "valueType": "object"
+                      }
+                    ]
+                  },
+                  "@type": "workOrderItem",
+                  "action": "add",
+                  "description": "Link"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "580",
+      "work": {
+        "id": "580",
+        "name": "Add Card",
+        "@type": "Work",
+        "workType": "Add Card",
+        "description": "Add Card in Device",
+        "workPriority": "3",
+        "workCharacteristic": [
+          {
+            "name": "CardType",
+            "@type": "StringCharacteristic",
+            "value": "FANO XGSPon Card",
+            "valueType": "string"
+          },
+          {
+            "name": "Slot",
+            "@type": "StringCharacteristic",
+            "value": "1",
+            "valueType": "string"
+          }
+        ]
+      },
+      "@type": "workOrderItem",
+      "action": "add",
+      "description": "CARD",
+      "workOrderItem": [
+        {
+          "id": "582",
+          "work": {
+            "id": "582",
+            "name": "Add SFP",
+            "@type": "Work",
+            "workType": "Add SFP",
+            "description": "Add SFP in Card",
+            "workPriority": "3",
+            "workCharacteristic": [
+              {
+                "name": "SFPType",
+                "@type": "StringCharacteristic",
+                "value": "HUW-QSFP-100G-FR-SO1m",
+                "valueType": "string"
+              },
+              {
+                "name": "Port",
+                "@type": "StringCharacteristic",
+                "value": "1.1.1",
+                "valueType": "string"
+              }
+            ]
+          },
+          "@type": "workOrderItem",
+          "action": "add",
+          "description": "SFP"
+        }
+      ]
+    }
+  ],
+  "externalIdentifier": [
+    {
+      "id": "dev",
+      "@type": "ExternalIdentifier",
+      "externalIdentifierType": "SDBM Environment"
+    }
+  ],
+  "requestedStartDate": "2026-07-01T08:00:00.000Z",
+  "notificationContact": "IPA-PRINCIPAL",
+  "requestedCompletionDate": "2026-07-01T12:00:00.000Z"
+}

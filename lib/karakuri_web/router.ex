@@ -41,6 +41,8 @@ defmodule KarakuriWeb.Router do
 
     resources "/optical_level_measurements", OpticalLevelMeasurementController,
       only: [:create, :show]
+
+    get "/tmf-api/workOrderManagement/v5/workOrder", WorkOrderController, :index
   end
 
   # Enable LiveDashboard and Swoosh mailbox preview in development
