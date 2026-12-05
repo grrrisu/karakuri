@@ -16,7 +16,7 @@ Two layers, with a hard line between them:
 
 | Module | Role |
 | --- | --- |
-| `Karakuri.Designer` | The context and the only public API. `run/2`; `start_session/2`; the agent-facing `check_workflow/2`, `submit_workflow/2`, `report_impossible/3`; `save_workflow/2` (human Save → `Executor.Server.add_workflow/2`); `valid_name?/1`; `topic/1`. |
+| `Karakuri.Designer` | The context and the only public API. `run/2`; `start_session/2`; the agent-facing `check_workflow/2`, `submit_workflow/2`, `report_impossible/3`; `save_workflow/2` (human Save → `Executor.WorkflowStore.add/2`); `valid_name?/1`; `topic/1`. |
 | `Designer.Session` | Struct: requirement, sample, `checks_left`, `attempts` (newest first, `%{spec, result, submitted?}`), `messages` (agent events), status, outcome fields. `check_budget/0` (3) is defined only here. |
 | `Designer.Registry` | GenServer: sessions by id, the agent tasks. **The only writer of sessions and the only broadcaster** on `"design:<id>"`. Every write goes through `put_session/3`: store, then broadcast what changed. |
 | `Designer.AgentTask` | Starts the Jido agent and a task under `Designer.TaskSupervisor` that calls `ask_stream`, forwards events to the Registry (dropping `:llm_delta`, `:checkpoint`, `:keepalive`), then `await`s. Builds the user prompt: `<requirement>` + `<sample_input>`. |
@@ -40,7 +40,7 @@ Two layers, with a hard line between them:
 4. `submit_workflow` → refused (free) unless a check of the same spec passed earlier (compared after JSON decoding); then `run/2` again — the gate. Pass: session `:completed` with workflow + execution, free. Fail: costs a check and records an attempt (`submitted?: true`); at 0 checks the session ends `:failed`.
 5. `report_impossible` → session `:impossible`. A legitimate outcome, not a failure.
 6. The task ends → Registry stops the agent; a session still `:running` becomes `:failed` ("agent ended without submitting", "agent failed: …", "agent crashed: …"). `{:design_ended, id, status}` goes out exactly once.
-7. Human Save → `save_workflow/2` → `Executor.Server.add_workflow/2` → `{:design_saved, id, name}`. Never overwrites (`:already_exists`), saves once (`:already_saved`), name must pass `valid_name?/1`, renaming changes only the name.
+7. Human Save → `save_workflow/2` → `Executor.WorkflowStore.add/2` → `{:design_saved, id, name}`. Never overwrites (`:already_exists`), saves once (`:already_saved`), name must pass `valid_name?/1`, renaming changes only the name.
 
 ## The agent-facing contract
 
@@ -54,7 +54,7 @@ Two layers, with a hard line between them:
 | You want to change | Edit |
 | --- | --- |
 | how the agent works, spec rules, general behaviour | `@instructions` in `Designer.Agent` |
-| what a tool looks like to the agent | its `Karakuri.Toolbox` catalog entry (description, param/output `doc`, `example`). Never hand-write tool docs into the prompt. |
+| what a tool looks like to the agent | the tool module's `definition/0` (description, param/output `doc`, `example`); its place in the prompt is its position in `Karakuri.Toolbox`'s `@tools`. Never hand-write tool docs into the prompt. `Prompt.tools/0` sorts output fields and example keys, so the prompt is the same on every VM boot. |
 | which tools the agent sees | `designer?: false` on the entry, or `config :karakuri, :designer_hidden_tools` |
 | how an external API is described | `priv/designer/apis/<api>.md`, read whole by `Prompt.apis/0`: the API's name in `config :karakuri, :apis` and paths, never a host |
 | when a tool call ends a session, costs a check, is refused | `Karakuri.Designer` |
@@ -87,7 +87,7 @@ A real-model run going wrong is first a finding, not a prompt edit: record it in
 
 **Budget is ours.** Check budget lives in `Session`; Jido's `max_iterations` is only a backstop. A passing submit is free; every other dry run costs a check.
 
-**The dependency points one way.** The designer calls `Compiler`, `Executor.execute/3` and `Executor.Server.add_workflow/2`; nothing on the executor side references the designer. Agent visibility (`Prompt.catalog/0`) lives on the designer side so the catalog doesn't read designer config.
+**The dependency points one way.** The designer calls `Compiler`, `Executor.execute/3` and `Executor.WorkflowStore.add/2`; nothing on the executor side references the designer. Agent visibility (`Prompt.catalog/0`) lives on the designer side so the catalog doesn't read designer config.
 
 **Dry runs are real.** A check runs side-effecting tools for real (POSTs, callbacks). Don't stub them inside `run/2`; the `side_effects?` flag is where a future stub or refusal hooks in (TODO O7).
 
@@ -114,7 +114,7 @@ It serves the endpoint itself (OMA callbacks must reach this VM), so stop `mix p
 
 ## Testing
 
-- **Own Registry per test** where possible: `start_supervised!({Registry, name: nil})`, pass it to every `Designer` function, `async: true`. LiveView tests use the application's Registry and Server (`async: false`): `Registry.clear()` and `Server.reset()` in setup; seed finished sessions with `DesignerHelpers.seed_session/2` / `completed_session/3`.
+- **Own Registry per test** where possible: `start_supervised!({Registry, name: nil})`, pass it to every `Designer` function, `async: true`. LiveView tests use the application's Registry, `WorkflowStore` and `Runner` (`async: false`): `Registry.clear()` and `WorkflowStore.reset()` in setup; seed finished sessions with `DesignerHelpers.seed_session/2` / `completed_session/3`.
 - **Don't miss events:** start with a `"wait: "` requirement, subscribe to `Designer.topic(id)`, then `DesignerHelpers.release_agent/2`. Wait with `assert_receive {:design_ended, ^id, status}`; for the stream's end, `{:design_event, ^id, %{kind: :request_completed}}`. In a LiveView test, `_ = :sys.get_state(Registry)` after that before rendering.
 - **Test `run/2` and `Report` with fixtures** — no Registry, no agent, no network.
 - **Tests that hit the mock APIs** (`"optical"`, `"ZTD"`, `http@1`) run `async: false` with `Req.Test.set_req_test_to_shared()` and stub `Karakuri.Executor.Tool.Http` and `Karakuri.Api.OpticalLevelMeasurements` to `KarakuriWeb.Endpoint` (see `optical_demo_test.exs`, and the demo 3 tests in `designer_live_test.exs`). Use a unique device name per test: the mock refuses (HTTP 400) a second measurement of the same device and port while one is running.

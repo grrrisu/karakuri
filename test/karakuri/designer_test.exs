@@ -4,7 +4,7 @@ defmodule Karakuri.DesignerTest do
   alias Karakuri.Designer
   alias Karakuri.Designer.Registry
   alias Karakuri.Designer.Session
-  alias Karakuri.Executor.Server
+  alias Karakuri.Executor.WorkflowStore
   alias Karakuri.Executor.Workflow
 
   @session_id "session-1"
@@ -216,91 +216,91 @@ defmodule Karakuri.DesignerTest do
 
   describe "save_workflow/4" do
     setup do
-      %{server: start_supervised!({Server, name: nil})}
+      %{store: start_supervised!({WorkflowStore, name: nil})}
     end
 
-    test "stores the workflow under the model's name", %{registry: registry, server: server} do
+    test "stores the workflow under the model's name", %{registry: registry, store: store} do
       complete(registry)
       Phoenix.PubSub.subscribe(Karakuri.PubSub, Designer.topic(@session_id))
 
-      assert {:ok, "find_number"} = Designer.save_workflow(@session_id, nil, registry, server)
+      assert {:ok, "find_number"} = Designer.save_workflow(@session_id, nil, registry, store)
 
-      assert %Workflow{name: "find_number"} = Server.get_workflow(server, "find_number")
+      assert %Workflow{name: "find_number"} = WorkflowStore.get(store, "find_number")
       assert session(registry).saved_as == "find_number"
       assert_receive {:design_saved, @session_id, "find_number"}
     end
 
-    test "refuses an existing name and changes nothing", %{registry: registry, server: server} do
+    test "refuses an existing name and changes nothing", %{registry: registry, store: store} do
       complete(registry)
       existing = %Workflow{name: "find_number", input: "text"}
-      :ok = Server.add_workflow(server, existing)
+      :ok = WorkflowStore.add(store, existing)
 
       assert {:error, :already_exists} =
-               Designer.save_workflow(@session_id, nil, registry, server)
+               Designer.save_workflow(@session_id, nil, registry, store)
 
-      assert Server.get_workflow(server, "find_number") == existing
+      assert WorkflowStore.get(store, "find_number") == existing
       assert session(registry).saved_as == nil
     end
 
-    test "a new name changes only the workflow's name", %{registry: registry, server: server} do
+    test "a new name changes only the workflow's name", %{registry: registry, store: store} do
       complete(registry)
 
       assert {:ok, "answer_finder"} =
-               Designer.save_workflow(@session_id, "answer_finder", registry, server)
+               Designer.save_workflow(@session_id, "answer_finder", registry, store)
 
-      saved = Server.get_workflow(server, "answer_finder")
+      saved = WorkflowStore.get(store, "answer_finder")
       original = session(registry).workflow
       assert saved == %{original | name: "answer_finder"}
-      assert Server.get_workflow(server, "find_number") == nil
+      assert WorkflowStore.get(store, "find_number") == nil
     end
 
-    test "an invalid name is refused", %{registry: registry, server: server} do
+    test "an invalid name is refused", %{registry: registry, store: store} do
       complete(registry)
 
       for name <- ["Answer", "1st", "with space", "a-b", "", String.duplicate("a", 65), :atom] do
         assert {:error, :invalid_name} =
-                 Designer.save_workflow(@session_id, name, registry, server)
+                 Designer.save_workflow(@session_id, name, registry, store)
       end
 
       assert session(registry).saved_as == nil
     end
 
-    test "an invalid model name is refused", %{registry: registry, server: server} do
+    test "an invalid model name is refused", %{registry: registry, store: store} do
       complete(registry)
 
       {:ok, _session} =
         Registry.get_and_update(registry, @session_id, &put_in(&1.workflow.name, "Find Number"))
 
-      assert {:error, :invalid_name} = Designer.save_workflow(@session_id, nil, registry, server)
+      assert {:error, :invalid_name} = Designer.save_workflow(@session_id, nil, registry, store)
 
       assert {:ok, "find_number"} =
-               Designer.save_workflow(@session_id, "find_number", registry, server)
+               Designer.save_workflow(@session_id, "find_number", registry, store)
     end
 
-    test "only a completed session can be saved", %{registry: registry, server: server} do
-      assert {:error, :not_completed} = Designer.save_workflow(@session_id, nil, registry, server)
+    test "only a completed session can be saved", %{registry: registry, store: store} do
+      assert {:error, :not_completed} = Designer.save_workflow(@session_id, nil, registry, store)
     end
 
-    test "a session is saved once", %{registry: registry, server: server} do
+    test "a session is saved once", %{registry: registry, store: store} do
       complete(registry)
-      assert {:ok, _name} = Designer.save_workflow(@session_id, nil, registry, server)
+      assert {:ok, _name} = Designer.save_workflow(@session_id, nil, registry, store)
 
       assert {:error, :already_saved} =
-               Designer.save_workflow(@session_id, "another_name", registry, server)
+               Designer.save_workflow(@session_id, "another_name", registry, store)
     end
 
     test "the saved workflow runs on the executor without the designer", %{
       registry: registry,
-      server: server
+      store: store
     } do
       complete(registry)
-      {:ok, name} = Designer.save_workflow(@session_id, nil, registry, server)
+      {:ok, name} = Designer.save_workflow(@session_id, nil, registry, store)
 
       ref = Process.monitor(registry)
       :ok = stop_supervised(Registry)
       assert_receive {:DOWN, ^ref, :process, _pid, _reason}
 
-      workflow = Server.get_workflow(server, name)
+      workflow = WorkflowStore.get(store, name)
       execution = Karakuri.Executor.execute(workflow, %{workflow.input => "Invoice total: 1234"})
 
       assert execution.status == :completed

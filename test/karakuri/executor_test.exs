@@ -47,13 +47,25 @@ defmodule Karakuri.Executor.ExecutorTest do
                Executor.extract_input(input, steps, args)
     end
 
-    test "extract input returns a failed step when the referenced step is not found" do
-      input = %{text: {:ref, "nonexistent_step", :match}, var: "a_value"}
-      args = %{"text" => "The answer is 42"}
+    test "a ref to a step that didn't run is an input error" do
+      ref = {:ref, "nonexistent_step", :match}
+      input = %{text: ref, var: "a_value"}
 
-      assert {:error,
-              {:input_error, "** (KeyError) Bad reference: Step nonexistent_step not found"}} ==
-               Executor.extract_input(input, [], args)
+      assert {:error, {:input_error, %{ref: ^ref, problem: :unknown_step}}} =
+               Executor.extract_input(input, [], %{})
+    end
+
+    test "a ref to a field the step didn't output is an input error" do
+      ref = {:ref, "step1", :value}
+      steps = [%ExecutionStep{name: "step1", output: %{match: "42"}}]
+
+      assert {:error, {:input_error, %{ref: ^ref, problem: :missing_field}}} =
+               Executor.extract_input(%{text: ref}, steps, %{})
+    end
+
+    test "a missing arg is an input error" do
+      assert {:error, {:input_error, %{ref: {:args, "text"}, problem: :missing_arg}}} =
+               Executor.extract_input(%{text: {:args, "text"}}, [], %{})
     end
   end
 
@@ -118,21 +130,18 @@ defmodule Karakuri.Executor.ExecutorTest do
 
       step1 = %WorkflowStep{
         name: "sentence",
-        order: 0,
         tool: RegexTool,
         input: %{text: {:args, "text"}, pattern: "I sat at my desk[^.]+."}
       }
 
       step2 = %WorkflowStep{
         name: "quote",
-        order: 1,
         tool: RegexTool,
         input: %{text: {:ref, "sentence", :match}, pattern: "\"(.+?)\""}
       }
 
       step3 = %WorkflowStep{
         name: "number",
-        order: 2,
         tool: RegexTool,
         input: %{text: {:ref, "quote", :match}, pattern: "\\d+"}
       }
@@ -164,11 +173,27 @@ defmodule Karakuri.Executor.ExecutorTest do
       assert execution.status == :completed
     end
 
+    test "a step whose input doesn't resolve is announced before it finishes (E1)" do
+      workflow = %Workflow{
+        name: "bad_ref",
+        steps: [
+          %WorkflowStep{name: "bad", tool: RegexTool, input: %{text: {:ref, "nope", :match}}}
+        ],
+        output: {:ref, "bad", :match}
+      }
+
+      execution = Executor.execute(workflow, %{})
+
+      assert [%{name: "bad", status: :failed, error: {:input_error, _}}] = execution.steps
+      assert_received {:notify, :step_started, "bad_ref", %ExecutionStep{name: "bad"}}
+      assert_received {:notify, :step_finished, "bad_ref", %ExecutionStep{name: "bad"}}
+    end
+
     test "receive notifications", %{workflow: workflow} do
       Executor.execute(workflow, %{"text" => "The answer is 42"})
       assert_received {:notify, :step_started, "test", %ExecutionStep{}}
       assert_received {:notify, :step_finished, "test", %ExecutionStep{}}
-      assert_received {:notify, :workflow_finished, "test", "42"}
+      assert_received {:notify, :workflow_finished, "test", %{status: :completed, output: "42"}}
     end
   end
 end

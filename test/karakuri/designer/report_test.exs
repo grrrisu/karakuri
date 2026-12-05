@@ -53,6 +53,26 @@ defmodule Karakuri.Designer.ReportTest do
            }
   end
 
+  test "input errors name the ref as written in the spec" do
+    for {ref, problem, text} <- [
+          {{:ref, "quote", :match}, :unknown_step,
+           ~s(input_error: ["ref", "quote", "match"]: no earlier step "quote" ran)},
+          {{:ref, "quote", :value}, :missing_field,
+           ~s(input_error: ["ref", "quote", "value"]: step "quote" has no output "value")},
+          {{:args, "text"}, :missing_arg,
+           ~s(input_error: ["args", "text"]: the workflow has no input "text")}
+        ] do
+      execution = %Execution{
+        status: :failed,
+        steps: [
+          step("number", status: :failed, error: {:input_error, %{ref: ref, problem: problem}})
+        ]
+      }
+
+      assert Report.check({:error, {:dry_run_failed, execution}}, 0).error == text
+    end
+  end
+
   test "non-string errors are rendered with inspect" do
     execution = %Execution{
       status: :failed,

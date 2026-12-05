@@ -4,27 +4,24 @@ defmodule Karakuri.Executor.Workflow do
   @type t :: %__MODULE__{}
 
   defmodule Step do
-    defstruct name: nil, tool: nil, order: 0, input: %{}, output: %{}
+    defstruct name: nil, tool: nil, input: %{}, output: %{}
   end
 
   def example_extract_number() do
     step1 = %Step{
       name: "sentence",
-      order: 0,
       tool: Karakuri.Executor.Tool.Regex,
       input: %{text: {:args, "text"}, pattern: "I sat at my desk[^.]+."}
     }
 
     step2 = %Step{
       name: "quote",
-      order: 1,
       tool: Karakuri.Executor.Tool.Regex,
       input: %{text: {:ref, "sentence", :match}, pattern: "\"(.+?)\""}
     }
 
     step3 = %Step{
       name: "number",
-      order: 2,
       tool: Karakuri.Executor.Tool.Regex,
       input: %{text: {:ref, "quote", :match}, pattern: "\\d+"}
     }

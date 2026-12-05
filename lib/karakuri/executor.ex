@@ -1,24 +1,35 @@
 defmodule Karakuri.Executor do
-  alias Karakuri.Executor.Workflow
+  @moduledoc """
+  The interpreter: walks a workflow's steps in order, calls each step's tool
+  with its resolved input, and halts at the first failure. Returns the
+  `%Execution{}` and notifies `pid` (default: the caller) of every step:
+
+      {:notify, :step_started, workflow_name, %Execution.Step{}}
+      {:notify, :step_finished, workflow_name, %Execution.Step{}}
+      {:notify, :workflow_finished, workflow_name, %{status: status, output: output}}
+
+  Every step that finishes was announced first, also when its input doesn't
+  resolve.
+  """
   alias Karakuri.Executor.Execution
   alias Karakuri.Executor.Execution.Step
-  alias Karakuri.Executor.Workflow.Step, as: WorkflowStep
+  alias Karakuri.Executor.Workflow
 
   def execute(%Workflow{} = workflow, %{} = args, pid \\ nil) do
     pid = pid || self()
 
     {status, steps} =
-      Enum.reduce_while(workflow.steps, {:completed, []}, fn workflow_step,
-                                                             {_status, executed_steps} ->
-        {enum_state, {status, executed_step}} =
-          execute_step(workflow.name, workflow_step, executed_steps, args, pid)
+      Enum.reduce_while(workflow.steps, {:completed, []}, fn workflow_step, {_status, executed} ->
+        step = execute_step(workflow.name, workflow_step, executed, args, pid)
+        notify(pid, :step_finished, workflow.name, step)
 
-        notify_step_finished(pid, workflow.name, executed_step)
-        {enum_state, {status, [executed_step | executed_steps]}}
+        if step.status == :completed,
+          do: {:cont, {:completed, [step | executed]}},
+          else: {:halt, {:failed, [step | executed]}}
       end)
 
     output = final_output(workflow.output, steps, args)
-    send(pid, {:notify, :workflow_finished, workflow.name, output})
+    notify(pid, :workflow_finished, workflow.name, %{status: status, output: output})
 
     %Execution{
       workflow: workflow.name,
@@ -28,98 +39,82 @@ defmodule Karakuri.Executor do
     }
   end
 
+  @doc """
+  Resolves a step's input against the completed steps and the run's args.
+  Returns `{:ok, input}` or `{:error, {:input_error, %{ref: ref, problem: problem}}}`,
+  where `problem` is `:missing_arg`, `:unknown_step` or `:missing_field`.
+  """
   def extract_input(input, executed_steps, args) do
-    {:ok,
-     Enum.reduce(input, %{}, fn {key, value}, acc ->
-       {key, value}
-
-       value =
-         case value do
-           {:args, field} ->
-             Map.fetch!(args, field)
-
-           {:ref, step_name, field} ->
-             case Enum.find(executed_steps, fn s -> s.name == step_name end) do
-               nil -> raise KeyError, "Bad reference: Step #{step_name} not found"
-               step -> Map.fetch!(step.output, field)
-             end
-
-           _ ->
-             value
-         end
-
-       Map.put(acc, key, value)
-     end)}
-  rescue
-    exception -> {:error, {:input_error, Exception.format(:error, exception)}}
+    Enum.reduce_while(input, {:ok, %{}}, fn {key, value}, {:ok, acc} ->
+      case resolve(value, executed_steps, args) do
+        {:ok, resolved} -> {:cont, {:ok, Map.put(acc, key, resolved)}}
+        {:error, problem} -> {:halt, {:error, {:input_error, %{ref: value, problem: problem}}}}
+      end
+    end)
   end
 
-  defp execute_step(workflow_name, step, executed_steps, args, pid) do
-    with {:ok, input} <- extract_input(step.input, executed_steps, args),
-         _msg <- notify_step_started(pid, workflow_name, step, input),
-         {:ok, current} <- execute_each(step, input) do
-      # _msg <- notify_step_finished(pid, workflow_name, current) do
-      {:cont, {:completed, current}}
-    else
-      {:error, %Step{} = current} ->
-        {:halt, {:failed, current}}
-
-      {:error, reason} ->
-        {:halt,
-         {:failed, %Step{base_execution_step(step, step.input) | error: reason, status: :failed}}}
+  defp resolve({:args, name}, _executed_steps, args) do
+    case Map.fetch(args, name) do
+      {:ok, value} -> {:ok, value}
+      :error -> {:error, :missing_arg}
     end
   end
 
-  defp notify_step_started(pid, workflow_name, step, input) do
-    execution_step = %Step{
-      base_execution_step(step, input)
-      | status: :in_progress,
-        started_at: DateTime.utc_now()
-    }
+  defp resolve({:ref, step_name, field}, executed_steps, _args) do
+    case Enum.find(executed_steps, &(&1.name == step_name)) do
+      nil ->
+        {:error, :unknown_step}
 
-    notify(pid, :step_started, workflow_name, execution_step)
+      step ->
+        case Map.fetch(step.output, field) do
+          {:ok, value} -> {:ok, value}
+          :error -> {:error, :missing_field}
+        end
+    end
   end
 
-  defp notify_step_finished(pid, workflow_name, executed_step) do
-    notify(pid, :step_finished, workflow_name, executed_step)
+  defp resolve(literal, _executed_steps, _args), do: {:ok, literal}
+
+  # Announced before the input is resolved, so an input error finishes a step
+  # that was started.
+  defp execute_step(workflow_name, workflow_step, executed_steps, args, pid) do
+    step = %Step{name: workflow_step.name, status: :in_progress, started_at: DateTime.utc_now()}
+    notify(pid, :step_started, workflow_name, step)
+
+    case extract_input(workflow_step.input, executed_steps, args) do
+      {:ok, input} -> call_tool(workflow_step.tool, %{step | input: input})
+      {:error, reason} -> failed(step, reason)
+    end
   end
+
+  # A tool that raises is a bug ({:tool_error, _}), one that returns an error
+  # is a result ({:tool_result, _}).
+  defp call_tool(tool, %Step{input: input} = step) do
+    case tool.execute(input) do
+      {:ok, output} -> %Step{step | output: output, status: :completed, finished_at: now()}
+      {:error, reason} -> failed(step, {:tool_result, reason})
+    end
+  catch
+    :error, reason ->
+      failed(step, {:tool_error, Exception.format(:error, reason, __STACKTRACE__)})
+
+    :exit, reason ->
+      failed(step, {:exit, reason})
+  end
+
+  defp failed(%Step{} = step, error),
+    do: %Step{step | error: error, status: :failed, finished_at: now()}
+
+  defp now, do: DateTime.utc_now()
 
   defp notify(pid, event, workflow_name, payload) do
     send(pid, {:notify, event, workflow_name, payload})
   end
 
-  defp execute_each(%WorkflowStep{} = step, input) do
-    base = base_execution_step(step, input)
-
-    try do
-      case step.tool.execute(input) do
-        {:ok, output} -> {:ok, successful_step(base, output)}
-        {:error, reason} -> {:error, failed_step(base, {:tool_result, reason})}
-      end
-    rescue
-      e ->
-        {:error, failed_step(base, {:tool_error, Exception.format(:error, e, __STACKTRACE__)})}
-    catch
-      :exit, reason -> {:error, failed_step(base, {:exit, reason})}
-    end
-  end
-
-  defp successful_step(%Step{} = base_step, output) do
-    %Step{base_step | output: output, status: :completed, finished_at: DateTime.utc_now()}
-  end
-
-  defp failed_step(%Step{} = base_step, error_message) do
-    %Step{base_step | error: error_message, status: :failed, finished_at: DateTime.utc_now()}
-  end
-
-  defp base_execution_step(step, input) do
-    %Step{name: step.name, order: step.order, input: input}
-  end
-
-  defp final_output(workflow_output, executed_stpes, args) do
-    case extract_input(%{result: workflow_output}, executed_stpes, args) do
+  defp final_output(workflow_output, executed_steps, args) do
+    case extract_input(%{result: workflow_output}, executed_steps, args) do
       {:ok, %{result: result}} -> result
-      _ -> nil
+      {:error, _reason} -> nil
     end
   end
 end

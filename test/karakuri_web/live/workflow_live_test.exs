@@ -3,10 +3,12 @@ defmodule KarakuriWeb.WorkflowLiveTest do
 
   import Phoenix.LiveViewTest
 
-  alias Karakuri.Executor.Server
+  alias Karakuri.Executor.Runner
+  alias Karakuri.Executor.Workflow
+  alias Karakuri.Executor.WorkflowStore
 
   setup do
-    Server.reset()
+    WorkflowStore.reset()
     :ok
   end
 
@@ -37,10 +39,10 @@ defmodule KarakuriWeb.WorkflowLiveTest do
     |> form("#start-workflow-form")
     |> render_submit(%{"text" => text, "workflow_name" => "extract_number"})
 
-    # The run happens in another process; wait for its end, and for the Server
+    # The run happens in another process; wait for its end, and for the Runner
     # to have broadcast it to the view too.
-    assert_receive {:notify, :workflow_finished, "extract_number", "42"}
-    _ = :sys.get_state(Server)
+    assert_receive {:notify, :workflow_finished, "extract_number", %{output: "42"}}
+    _ = :sys.get_state(Runner)
 
     assert has_element?(view, "#workflow-step-sentence .bg-success")
     assert has_element?(view, "#workflow-step-quote .bg-success")
@@ -77,7 +79,8 @@ defmodule KarakuriWeb.WorkflowLiveTest do
                     %{name: "number", status: :completed}}
   end
 
-  test "resets from the workflow view", %{conn: conn} do
+  test "resets the workflows from the workflow view", %{conn: conn} do
+    :ok = WorkflowStore.add(%Workflow{name: "added", input: "text"})
     {:ok, view, _html} = live(conn, ~p"/workflows/extract_number")
 
     view
@@ -85,7 +88,8 @@ defmodule KarakuriWeb.WorkflowLiveTest do
     |> render_click()
 
     assert_redirect(view, "/workflows")
-    assert Server.get_last_execution("extract_number") == nil
+    assert WorkflowStore.get("added") == nil
+    assert WorkflowStore.get("extract_number")
   end
 
   test "shows runs it didn't start itself", %{conn: conn} do
@@ -93,22 +97,33 @@ defmodule KarakuriWeb.WorkflowLiveTest do
     {:ok, view, _html} = live(conn, ~p"/workflows/extract_number")
 
     text = "I sat at my desk, stared into the garden and thought \"42 will do\" I typed it out."
-    assert :ok = Server.start_workflow("extract_number", %{"text" => text})
+    assert :ok = Runner.start("extract_number", %{"text" => text})
 
-    assert_receive {:notify, :workflow_finished, "extract_number", "42"}
-    _ = :sys.get_state(Server)
+    assert_receive {:notify, :workflow_finished, "extract_number", %{output: "42"}}
+    _ = :sys.get_state(Runner)
 
     assert has_element?(view, "#workflow-result", "42")
+  end
+
+  test "a failed run flashes failed, not finished", %{conn: conn} do
+    Phoenix.PubSub.subscribe(Karakuri.PubSub, "execution_event")
+    {:ok, view, _html} = live(conn, ~p"/workflows/extract_number")
+
+    view
+    |> form("#start-workflow-form")
+    |> render_submit(%{"text" => "no desk here", "workflow_name" => "extract_number"})
+
+    assert_receive {:notify, :workflow_finished, "extract_number", %{status: :failed}}
+    _ = :sys.get_state(Runner)
+
+    assert has_element?(view, "#flash-error", "failed")
   end
 
   test "a busy server shows an error instead of started", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/workflows/extract_number")
 
-    :sys.replace_state(Server, &%{&1 | execution_ref: make_ref(), execution_workflow: "x"})
-
-    on_exit(fn ->
-      :sys.replace_state(Server, &%{&1 | execution_ref: nil, execution_workflow: nil})
-    end)
+    :sys.replace_state(Runner, &%{&1 | run: {make_ref(), "x"}})
+    on_exit(fn -> :sys.replace_state(Runner, &%{&1 | run: nil}) end)
 
     view
     |> form("#start-workflow-form")

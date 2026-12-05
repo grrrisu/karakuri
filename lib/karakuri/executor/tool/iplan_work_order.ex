@@ -18,6 +18,39 @@ defmodule Karakuri.Executor.Tool.IplanWorkOrder do
   @category "CREATE_FANO"
 
   @impl true
+  def definition do
+    %{
+      key: "iplan_work_order@1",
+      deterministic?: false,
+      side_effects?: false,
+      description:
+        "Finds the CREATE_FANO work order of a device through the IPlan Work Order API (TMF697). Exactly one inProgress work order must exist for the hostname.",
+      input: [
+        hostname: [
+          type: :string,
+          required: true,
+          doc: "Hostname of the device, e.g. \"ipd-mus999-olt-fh-01\"."
+        ]
+      ],
+      output: %{
+        work_order: [type: :map, doc: "The TMF697 work order. Read it with tmf_reader@1."],
+        id: [type: :string, doc: "Id of the work order."],
+        state: [type: :string, doc: "State of the work order, always \"inProgress\"."],
+        requested_start_date: [
+          type: :string,
+          doc: "Requested start, ISO 8601, e.g. \"2026-07-01T08:00:00.000Z\"."
+        ],
+        requested_completion_date: [type: :string, doc: "Requested completion, ISO 8601."]
+      },
+      example: %{
+        name: "work_order",
+        tool: "iplan_work_order@1",
+        input: %{hostname: ["args", "hostname"]}
+      }
+    }
+  end
+
+  @impl true
   def execute(input) do
     with {:ok, hostname} <- Params.hostname(input, :hostname),
          {:ok, %{body: body}} <- Tool.Http.execute(%{api: @api, path: path(hostname)}),

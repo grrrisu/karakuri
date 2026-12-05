@@ -1,9 +1,13 @@
 # Karakuri — TODO
 
-Last reviewed against `design-fano-like` @ `95c99f9` (plus the ZTD demo changes) on 2026-12-05. Concept lives in [KARAKURI.md](KARAKURI.md). Done and fixed items are removed; git history and the `.project` outcomes have them.
+Last reviewed against `runner` @ `8bb9613` (plus the runner refactor) on 2026-12-05. Concept lives in [KARAKURI.md](KARAKURI.md). Done and fixed items are removed; git history and the `.project` outcomes have them.
 
 ## Decided
 
+- **2026-12-05 — Tools describe themselves.** Each tool module implements `definition/0` (its catalog entry); `Karakuri.Toolbox` lists the modules in prompt order and caches the catalog in `:persistent_term`.
+- **2026-12-05 — `Executor.Server` is split** into `Executor.WorkflowStore` (workflows only, storage-neutral, the module persistence will back) and `Executor.Runner` (runs, executions, broadcasts). Decision 6 is resolved: `Runner` is the only executor module that uses PubSub. Fixed on the way: E1 (input errors finish an announced step), E2 (`:workflow_finished` carries `%{status, output}`), E5, E6, S3 (update, then broadcast), S4 (the runner has no reset; a store reset doesn't touch runs).
+- **2026-12-05 — `order` is gone** from `Workflow.Step` and `Execution.Step`; refs define the order.
+- **2026-12-05 — The generated prompt is the same on every VM boot:** `Prompt.tools/0` sorts output fields and example keys (atom-keyed map order changes between boots since OTP 26).
 - **2026-12-05 — The mock APIs are stateless** (except OMA's running measurements). The IPlan PATCH answers with the completed work order but stores nothing; a WLA ZTD start can be repeated. Failure cases come from the hostname: `-early-`, `-late-`, `-done-`, `-ztdfail-` (KARAKURI.md › Designer).
 - **2026-12-05 — M1: a guard that fails on the sample fails the design.** The submit gate stays strict; the New form's hint and `#failed-check` on a failed session explain it.
 - **2026-12-05 — The prompt no longer asks that every step's output be used** (Z2). Guards and steps that act on another system (`date_window@1`, `wla_ztd_start@1`, `iplan_complete_work_order@1`) are there for their effect. "Fewest steps that do the job" stays.
@@ -31,15 +35,13 @@ Last reviewed against `design-fano-like` @ `95c99f9` (plus the ZTD demo changes)
 - **2026-10-19 — Ref syntax:** `["args", "key"]` and `["ref", "step", "key"]`. See KARAKURI.md › Workflow definition.
 - **2026-10-19 — Keep Ecto/Postgres.** Unused, but harmless. `mix setup` / `mix test` need a running Postgres.
 - **2026-10-19 — Jido is the designer agent**, design time only: a ReAct agent that tests its own workflows through tools; the human reviews and saves.
-- **2026-10-19 — `Karakuri.Designer`** is the context; `Designer.Registry` owns sessions and agent tasks; `Karakuri.Executor.Server` keeps workflows and executions. `Designer.save_workflow` → `Executor.Server.add_workflow` is the only call across.
+- **2026-10-19 — `Karakuri.Designer`** is the context; `Designer.Registry` owns sessions and agent tasks; `Karakuri.Executor.WorkflowStore` keeps workflows, `Executor.Runner` runs them (since 2026-12-05; before, one `Executor.Server`). `Designer.save_workflow` → `WorkflowStore.add` is the only call across.
 
 ## Decisions needed
 
 **1d. Cancel a running design** (app → agent). The page can only wait today (U1). Stop the agent and end the session as failed; decide whether a cancelled design counts as failed or gets its own status.
 
 **4. Are tools `Jido.Action`s?** Tempting: actions bring schema validation and convert to LLM tool format, which is what `Toolbox` hand-builds. But the executor would then depend on `jido_action`. Recommendation: no for the PoC; keep `Karakuri.Executor.Tool` and `Toolbox` as they are.
-
-**6. `Karakuri.Executor.Server` and the no-Phoenix rule.** The docs narrow the rule to the interpreter and its data, with `Server` as the one PubSub user. Decide before the boundary check exists (see Later): "nothing under `Karakuri.Executor` references Phoenix" is a one-line xref check; "nothing except `Server`" needs an exception list. Alternative: move the Server out (`Karakuri.Runner`?).
 
 **8. Domain tools: composite definition or Elixir?** *For the agent, decided 2026-12-04:* it sees `attenuation_composite@1` only; `attenuation_elixir@1` has `designer?: false` and stays for hand-built workflows. The question below is still open for how the next domain tool is built. Since 2026-12-04 both exist side by side with the same input and output: `attenuation_composite@1` (a workflow definition of `template@1`/`http@1`/`json@1`/`callback@1`, run by `Tool.Composite`) and `attenuation_elixir@1` (a `with` chain calling the same tools). Keep both until it's clear where it goes. Composite: the next domain tool is data, and could come from JSON once the compiler exists, or from the designer. Elixir: shorter, can compute, and custom steps in between (retry on "already running", polling fallback when no callback, pre/post comparison) are plain code. Either way the inner steps are invisible in the execution today; a trace inside the step record would fix that for both without breaking the one-to-one step rule.
 
@@ -60,7 +62,7 @@ Last reviewed against `design-fano-like` @ `95c99f9` (plus the ZTD demo changes)
 ### Designer backend
 
 - **B1. The model still makes parallel tool calls.** In one of two invoice runs it called `check_workflow` twice in the same turn with the identical spec, despite "Call one tool per turn" in the prompt — a wasted check. Options: refuse (free) a check whose spec equals an earlier attempt's, the same comparison the submit gate uses; or turn off parallel tool use for the agent (Anthropic `disable_parallel_tool_use`, not looked up yet).
-- **B2. Two concurrent saves with different names can both store.** `save_workflow` checks the session, adds to the Server, then marks `saved_as`; the three aren't one atomic step. Harmless with one user per session; a claim-then-add (with rollback on `:already_exists`) would close it.
+- **B2. Two concurrent saves with different names can both store.** `save_workflow` checks the session, adds to the `WorkflowStore`, then marks `saved_as`; the three aren't one atomic step. Harmless with one user per session; a claim-then-add (with rollback on `:already_exists`) would close it.
 - **P3. jido_ai 2.4.0 + req_llm 1.28.0 break every Anthropic request after the first LLM call:** the runner sends `previous_response_id` back as a provider option and the Anthropic provider rejects it. Worked around with `Designer.Agent.DropPreviousResponseId` (a `request_transformer`). Remove it when a jido_ai release only sets the option for providers that support it.
 - **R4. Name.** In Elixir, `Registry` means a process registry, and `alias Karakuri.Designer.Registry` shadows the stdlib `Registry`. If sessions become one process each, the names collide. `Designer.Sessions` would say what it is.
 - **R5. `get_and_update/3` returns the updated value**, while `Map.get_and_update`, `Agent.get_and_update` etc. return `{get, update}`. `update_session/3` would avoid the surprise.
@@ -90,18 +92,6 @@ From the three real-model runs of demo 3 on 2026-12-05 (`.project/2026-12-05-ztd
 - **Z4. `WLA_BASE_URL` isn't read.** `"wla"` in `:apis` follows `PORT` like the other mocks. For a real WLA, `runtime.exs` would take its base URL (and credentials) from the environment; the same holds for OMA and IPlan.
 - **Z5. Stateless mocks diverge from the real systems.** A real IPlan would refuse to complete a work order twice (409), and a real WLA a second start while one runs. The mocks only do that for `-done-` / `-ztdfail-` hostnames. Fine for demos; a test against a real system will see it.
 
-### Executor
-
-- **E1. An input error overwrites the previous step's record.** On a ref failure the executor sends `:step_finished` without a `:step_started`. `Server` handles `:step_finished` with `List.replace_at(steps, -1, step)`, so the failed step replaces the last *completed* one in the store — or vanishes, if it's the first step. A compiled workflow can't produce one (the compiler checks refs), so it only bites hand-built workflows.
-- **E2. `:workflow_finished` is sent for failed runs too**, so the UI flashes "finished". `:workflow_failed` is only broadcast when the task crashes, never for a step failure. Carry the status in the payload.
-- **E5. `executor_test.exs` asserts on `Exception.format/2` output** (`"** (KeyError) Bad reference: …"`), against the project's own rule. Assert on the `:input_error` tag.
-- **E6. Cosmetic:** dead `{key, value}` line in `Executor.extract_input/3`; the `Execution.Step` typespec says `:running`, the code uses `:in_progress`.
-
-### Server
-
-- **S3. Broadcast before store update** in all notify handlers. Harmless today — the LiveView's follow-up `get_last_execution` call queues behind the handler — but it inverts the settled rule (update, then broadcast) and breaks as soon as anything reads state another way.
-- **S4. `reset/0` during a run** keeps the lock, and the finishing task writes its execution back into the reset store.
-
 ## Later (post-PoC)
 
 - Remove or expire finished design sessions (today they live until restart).
@@ -111,5 +101,8 @@ From the three real-model runs of demo 3 on 2026-12-05 (`.project/2026-12-05-ztd
 - Deterministic flag per workflow, shown in the UI.
 - Side-effecting tools against real APIs: the dry run fires them on sample data. `side_effects?` is declared (2026-12-04); a stub or a refusal per environment is still missing.
 - Approved extracted values recorded as the fixture's expected output → regression test.
-- Compile-time boundary check that the executor doesn't reference `Phoenix.*` / `KarakuriWeb` / designer (decision 6).
+- Compile-time boundary check that the executor doesn't reference `Phoenix.*` / `KarakuriWeb` / designer; `Executor.Runner` is the one exception for PubSub.
+- Example workflows as JSON in `priv/workflows`, loaded through the compiler (refactoring review, item 4).
+- An `Apis.request_json` helper for the domain tools, and deleting `attenuation_elixir@1` (refactoring review, item 5).
+- Mock-agent scenarios as data, splitting `DesignerLive.Show`, and a `MockApiCase` for tests (refactoring review, item 6).
 - Versioning, Oban, Reactor.

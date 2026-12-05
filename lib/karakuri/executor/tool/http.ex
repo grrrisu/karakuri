@@ -25,6 +25,60 @@ defmodule Karakuri.Executor.Tool.Http do
   }
 
   @impl true
+  def definition do
+    %{
+      key: "http@1",
+      deterministic?: false,
+      side_effects?: true,
+      description:
+        "HTTP client. Sends one request and returns the response body as a string. A non-2xx status fails the step. Give either api and path (a configured API, with its credentials) or url (any other server, no credentials).",
+      input: [
+        api: [
+          type: :string,
+          required: false,
+          doc:
+            "Name of a configured API, e.g. \"oma\". Its base URL and credentials come from config."
+        ],
+        path: [
+          type: :string,
+          required: false,
+          doc:
+            "Path under the API's base URL, starting with /, may include a query string, e.g. \"/optical_level_measurements/17\"."
+        ],
+        url: [
+          type: :string,
+          required: false,
+          doc: "Full URL of a server that is not a configured API."
+        ],
+        method: [
+          type: :string,
+          required: false,
+          doc: "GET (default), POST, PUT, PATCH or DELETE."
+        ],
+        body: [
+          type: :any,
+          required: false,
+          doc: "Request body: a JSON string or a JSON object. Sent as application/json."
+        ]
+      ],
+      output: %{
+        status: [type: :integer, doc: "HTTP status code."],
+        body: [type: :string, doc: "Response body as a string."]
+      },
+      example: %{
+        name: "start_measurement",
+        tool: "http@1",
+        input: %{
+          method: "POST",
+          api: "oma",
+          path: "/optical_level_measurements",
+          body: ["ref", "request_body", "text"]
+        }
+      }
+    }
+  end
+
+  @impl true
   def execute(input) do
     with {:ok, url, auth} <- target(input),
          {:ok, method} <- method(Map.get(input, :method, "GET")) do

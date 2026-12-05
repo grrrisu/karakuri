@@ -18,6 +18,14 @@ defmodule Karakuri.Executor.Tool.AttenuationComposite do
   alias Karakuri.Executor.Workflow.Step
 
   @impl true
+  def definition do
+    Tool.AttenuationContract.definition(
+      "attenuation_composite@1",
+      "Built from http@1, json@1, template@1 and callback@1."
+    )
+  end
+
+  @impl true
   def execute(input) do
     with {:ok, device} <- Params.string(input, :device),
          {:ok, port} <- Params.string(input, :port) do
@@ -31,11 +39,12 @@ defmodule Karakuri.Executor.Tool.AttenuationComposite do
         timeout: Application.fetch_env!(:karakuri, :attenuation)[:timeout]
       }
 
-      Tool.Composite.run(definition(), args)
+      Tool.Composite.run(workflow(), args)
     end
   end
 
-  def definition() do
+  @doc "The workflow this tool runs, see `Tool.Composite`."
+  def workflow do
     %Workflow{
       name: "attenuation_composite",
       steps: [

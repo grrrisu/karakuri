@@ -17,6 +17,35 @@ defmodule Karakuri.Executor.Tool.TmfReader do
   @properties ["port"]
 
   @impl true
+  def definition do
+    %{
+      key: "tmf_reader@1",
+      deterministic?: true,
+      side_effects?: false,
+      description: "Reads a property out of a TMF697 work order.",
+      input: [
+        work_order: [
+          type: :any,
+          required: true,
+          doc: "The work order, e.g. iplan_work_order@1's work_order, or its JSON."
+        ],
+        property: [
+          type: :string,
+          required: true,
+          doc:
+            "What to read. Only \"port\": the first port of the work order that has a value, e.g. \"1.1.1\"."
+        ]
+      ],
+      output: %{value: [type: :any, doc: "The property's value."]},
+      example: %{
+        name: "port",
+        tool: "tmf_reader@1",
+        input: %{work_order: ["ref", "work_order", "work_order"], property: "port"}
+      }
+    }
+  end
+
+  @impl true
   def execute(input) do
     with {:ok, property} <- Params.string(input, :property),
          {:ok, work_order} <- decode(Map.get(input, :work_order)) do

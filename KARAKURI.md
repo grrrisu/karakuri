@@ -47,16 +47,17 @@ requirement + sample                                  │
                      human review → Save ─────────────┼──► Executor.execute ──► %Execution{}
 ```
 
-One Elixir/Phoenix application. The separation is architectural, not deployment: nothing in the executor references `Phoenix.*`, `KarakuriWeb`, `Jido` or any designer module. "The executor" here means the interpreter and its data: `Karakuri.Executor`, `Executor.Workflow`, `Executor.Execution`, `Executor.Tool.*`. `Karakuri.Executor.Server` lives in the namespace but is the orchestration *around* it and does use PubSub — see TODO.md, decision 6. The executor runs from `iex` with nothing else started.
+One Elixir/Phoenix application. The separation is architectural, not deployment: nothing in the executor references `Phoenix.*`, `KarakuriWeb`, `Jido` or any designer module. "The executor" here means the interpreter and its data: `Karakuri.Executor`, `Executor.Workflow`, `Executor.Execution`, `Executor.Tool.*`. `Karakuri.Executor.WorkflowStore` and `Karakuri.Executor.Runner` live in the namespace but are the storage and orchestration *around* it; `Runner` is the only one that uses PubSub (decision 6, resolved 2026-12-05). The executor runs from `iex` with nothing else started.
 
 | Part | Role |
 | --- | --- |
 | `Karakuri.Executor` | Interpreter. Walks a `%Workflow{}`, returns an `%Execution{}`, notifies a pid per step. |
 | `Karakuri.Compiler` | Spec JSON → `%Workflow{}` or a list of error messages. Owned by the executor side; the designer calls it. |
-| `Karakuri.Toolbox` | The tool catalog. The single source for both compiler and designer prompt. |
+| `Karakuri.Toolbox` | The tool catalog: the ordered list of tool modules, each describing itself (`definition/0`). The single source for both compiler and designer prompt. |
 | `Karakuri.Designer` | Design-time context: `run/2` (compile + dry run, no model), the session, and the agent-facing tool functions. |
 | Designer agent (Jido) | ReAct agent. Models and tests its own workflow through `Designer` tools. |
-| `Karakuri.Executor.Server` | Run time: workflow store, executions, run orchestration, broadcasts on `"execution_event"`. |
+| `Karakuri.Executor.WorkflowStore` | Run time: the stored workflows. No runs, no PubSub; persistence will back it. |
+| `Karakuri.Executor.Runner` | Run time: run orchestration (one at a time), the last execution per workflow, broadcasts on `"execution_event"`. |
 | `Karakuri.Designer.Registry` | Design time: sessions by id, starts and monitors agent tasks, broadcasts on `"design:<id>"`. |
 | `KarakuriWeb` | LiveView UI. |
 
@@ -145,7 +146,7 @@ Karakuri.Designer                    public API
   check_workflow(session_id, spec)   ┐
   submit_workflow(session_id, spec)  ├ agent-facing: session-bound, JSON-shaped in and out
   report_impossible(session_id, …)   ┘
-  save_workflow(session_id, name)    human Save → Karakuri.Executor.Server.add_workflow
+  save_workflow(session_id, name)    human Save → Karakuri.Executor.WorkflowStore.add
 
 Karakuri.Designer.Registry             GenServer: sessions by id, agent tasks, "design:<id>" broadcasts
 
@@ -258,7 +259,7 @@ Each Action is a few lines: unpack params and context, call `Designer`, return i
  5. Designer.Registry sees the agent exit and stops the agent.  Session still open → mark failed (budget spent, crash, gave up),
     then broadcast {:design_ended, id, :failed}.
  6. WorkflowLive shows the dry run.       Human clicks Save → Designer.save_workflow(session_id, name)
-      → Karakuri.Executor.Server.add_workflow — refuses an existing name; then broadcast {:design_saved, id, name}.
+      → Karakuri.Executor.WorkflowStore.add — refuses an existing name; then broadcast {:design_saved, id, name}.
 ```
 
 ### The mock agent
@@ -304,7 +305,7 @@ Why not the alternatives:
 - **Jido signals** — jido_ai emits them, but the docs don't show subscribing to a running request's events through a signal bus, and it would be a second pub/sub beside Phoenix.PubSub.
 - **`Jido.AI.Observe` telemetry** — process-global handlers that detach on error; same reasons as for the executor.
 
-**Two servers, one direction.** `Designer.Registry` owns everything design-time; `Karakuri.Executor.Server` owns stored workflows and runs. The designer calls into the run-time side exactly once — `add_workflow` on Save. `Karakuri.Executor.Server` never references the designer, so the split is visible in the process tree as well as in the modules.
+**Design time and run time, one direction.** `Designer.Registry` owns everything design-time; `Karakuri.Executor.WorkflowStore` owns stored workflows and `Karakuri.Executor.Runner` runs. The designer calls into the run-time side exactly once — `WorkflowStore.add` on Save. Neither references the designer, so the split is visible in the process tree as well as in the modules.
 
 **The agent's job ends at submit.** Human review happens after the agent is gone; it does not wait for the click. A rejected workflow starts a new session (later: with the rejection reason as extra input).
 
@@ -340,7 +341,7 @@ Validates in phases — shape, tool resolution, params, refs, output — and col
 
 - **Session ownership:** `Designer.Registry` is the single owner of a session. The agent's context holds only the `session_id`. Each tool call is one pipeline — get the session, work on it, write back only the fields it changed (appends as functions on the current value). No process keeps a working copy across tool calls: the agent process, the design task and the Registry all write to the same session, and the LiveView reads it while the agent works.
 
-- **Executor → web:** the executor `send`s to a pid; `Server` updates its store, *then* broadcasts on PubSub. Not telemetry (detaches silently, isn't for payloads). Not a direct send to a LiveView (pids change, tabs multiply, runs outlive sockets).
+- **Executor → web:** the executor `send`s to a pid; `Runner` updates its record, *then* broadcasts on PubSub. `:workflow_finished` carries `%{status, output}`. Not telemetry (detaches silently, isn't for payloads). Not a direct send to a LiveView (pids change, tabs multiply, runs outlive sockets).
 - **Whole-spec generation**, not step-by-step: the dry-run trace gives the model the same information at one extra round trip.
 - **Retries belong inside tools.** `execution.steps` stays 1:1 with `workflow.steps`.
 - **Args are separate from step refs** — the workflow's signature vs its internals.

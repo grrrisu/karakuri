@@ -4,11 +4,10 @@ defmodule Karakuri.Executor.Execution do
   @type t :: %__MODULE__{}
 
   defmodule Step do
-    @type state :: :pending | :running | :completed | :failed
+    @type state :: :pending | :in_progress | :completed | :failed
 
     @type t :: %__MODULE__{
             name: String.t() | nil,
-            order: non_neg_integer(),
             status: state(),
             input: map(),
             output: map(),
@@ -18,7 +17,6 @@ defmodule Karakuri.Executor.Execution do
           }
 
     defstruct name: nil,
-              order: 0,
               status: :pending,
               input: %{},
               output: %{},

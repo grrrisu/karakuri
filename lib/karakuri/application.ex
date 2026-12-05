@@ -11,7 +11,8 @@ defmodule Karakuri.Application do
       # First: the servers below broadcast on it.
       {Phoenix.PubSub, name: Karakuri.PubSub},
       {Task.Supervisor, name: Karakuri.Executor.TaskSupervisor},
-      Karakuri.Executor.Server,
+      Karakuri.Executor.WorkflowStore,
+      Karakuri.Executor.Runner,
       Karakuri.Executor.Callbacks,
       {Task.Supervisor, name: Karakuri.Designer.TaskSupervisor},
       Karakuri.Designer.Registry,

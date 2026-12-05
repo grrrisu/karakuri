@@ -13,6 +13,41 @@ defmodule Karakuri.Executor.Tool.Json do
   @behaviour Karakuri.Executor.Tool
 
   @impl true
+  def definition do
+    %{
+      key: "json@1",
+      deterministic?: true,
+      side_effects?: false,
+      description: "Reads one or more values out of JSON.",
+      input: [
+        json: [
+          type: :any,
+          required: true,
+          doc: "A JSON string, or a JSON object/array such as a callback's params."
+        ],
+        paths: [
+          type: :string,
+          required: true,
+          doc:
+            "One path, or several separated by commas. Dot-separated: keys select from objects, numbers index arrays, * takes every array element. E.g. \"a.items.0.id, a.items.*.name\"."
+        ]
+      ],
+      output: %{
+        value: [type: :any, doc: "Value at the first path."],
+        values: [type: :list, doc: "Values at all paths, in order."]
+      },
+      example: %{
+        name: "measurement_id",
+        tool: "json@1",
+        input: %{
+          json: ["ref", "start_measurement", "body"],
+          paths: "optical_level_measurement_id"
+        }
+      }
+    }
+  end
+
+  @impl true
   def execute(%{json: json, paths: paths}) when is_binary(paths) do
     with {:ok, data} <- decode(json),
          {:ok, paths} <- split_paths(paths),

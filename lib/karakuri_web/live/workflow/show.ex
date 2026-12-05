@@ -1,7 +1,8 @@
 defmodule KarakuriWeb.WorkflowLive.Show do
   use KarakuriWeb, :live_view
 
-  alias Karakuri.Executor.Server
+  alias Karakuri.Executor.Runner
+  alias Karakuri.Executor.WorkflowStore
   import KarakuriWeb.WorkflowLive.Components
 
   def mount(_params, _session, socket) do
@@ -27,7 +28,7 @@ defmodule KarakuriWeb.WorkflowLive.Show do
   end
 
   def handle_event("reset", _params, socket) do
-    Server.reset()
+    WorkflowStore.reset()
 
     {:noreply,
      socket |> put_flash(:info, "Data has been reset") |> push_navigate(to: ~p"/workflows")}
@@ -37,9 +38,9 @@ defmodule KarakuriWeb.WorkflowLive.Show do
     input_key = socket.assigns.workflow.input
 
     socket =
-      case Server.start_workflow(workflow_name, %{input_key => Map.get(params, input_key)}) do
+      case Runner.start(workflow_name, %{input_key => Map.get(params, input_key)}) do
         :ok ->
-          flash_notification(socket, :workflow_started, workflow_name)
+          flash_notification(socket, :workflow_started, workflow_name, nil)
 
         {:error, :busy} ->
           put_flash(
@@ -57,13 +58,13 @@ defmodule KarakuriWeb.WorkflowLive.Show do
 
   # Any run of the shown workflow, whoever started it.
   def handle_info(
-        {:notify, notification, workflow_name, _payload},
+        {:notify, notification, workflow_name, payload},
         %{assigns: %{workflow: %{name: workflow_name}}} = socket
       ) do
     socket =
       socket
       |> assign_workflow_and_its_lastest_execution(workflow_name)
-      |> flash_notification(notification, workflow_name)
+      |> flash_notification(notification, workflow_name, payload)
 
     {:noreply, socket}
   end
@@ -74,17 +75,27 @@ defmodule KarakuriWeb.WorkflowLive.Show do
 
   defp assign_workflow_and_its_lastest_execution(socket, workflow_name) do
     assign(socket,
-      workflow: Server.get_workflow(workflow_name),
-      execution: Server.get_last_execution(workflow_name)
+      workflow: WorkflowStore.get(workflow_name),
+      execution: Runner.last_execution(workflow_name)
     )
   end
 
-  defp flash_notification(socket, notification, workflow_name) do
-    case notification do
-      :workflow_started -> put_flash(socket, :info, "Workflow #{workflow_name} started")
-      :workflow_finished -> put_flash(socket, :info, "Workflow #{workflow_name} finished")
-      :workflow_failed -> put_flash(socket, :error, "Workflow #{workflow_name} failed")
-      _ -> socket
+  defp flash_notification(socket, notification, workflow_name, payload) do
+    case {notification, payload} do
+      {:workflow_started, _} ->
+        put_flash(socket, :info, "Workflow #{workflow_name} started")
+
+      {:workflow_finished, %{status: :completed}} ->
+        put_flash(socket, :info, "Workflow #{workflow_name} finished")
+
+      {:workflow_finished, %{status: :failed}} ->
+        put_flash(socket, :error, "Workflow #{workflow_name} failed")
+
+      {:workflow_failed, _} ->
+        put_flash(socket, :error, "Workflow #{workflow_name} failed")
+
+      _ ->
+        socket
     end
   end
 
