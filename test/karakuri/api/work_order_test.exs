@@ -7,9 +7,29 @@ defmodule Karakuri.Api.WorkOrderTest do
     ~s/exists($.workOrderItem[*].work.workCharacteristic ? (@.name == "Hostname" && @.value == "#{hostname}"))/
   end
 
-  test "every hostname has the same work order on every call" do
-    assert {:ok, [work_order]} = WorkOrder.list(%{"filter" => filter("zhh-ag-01")})
-    assert {:ok, [^work_order]} = WorkOrder.list(%{"filter" => filter("zhh-ag-01")})
+  @now ~U[2026-12-05 10:00:00.123456Z]
+
+  test "a hostname has the same work order at the same moment" do
+    assert {:ok, [work_order]} = WorkOrder.list(%{"filter" => filter("zhh-ag-01")}, @now)
+    assert {:ok, [^work_order]} = WorkOrder.list(%{"filter" => filter("zhh-ag-01")}, @now)
+  end
+
+  test "the requested dates are an hour ago and in 4 hours" do
+    work_order = WorkOrder.work_order("zhh-ag-01", @now)
+
+    assert work_order["requestedStartDate"] == "2026-12-05T09:00:00.123Z"
+    assert work_order["requestedCompletionDate"] == "2026-12-05T14:00:00.123Z"
+    assert work_order["orderDate"] == "2026-07-01T06:00:00.000Z"
+  end
+
+  test "-early- hostnames start tomorrow, -late- ones were due yesterday" do
+    early = WorkOrder.work_order("ipd-early-olt-01", @now)
+    assert early["requestedStartDate"] == "2026-12-06T10:00:00.123Z"
+    assert early["requestedCompletionDate"] == "2026-12-06T15:00:00.123Z"
+
+    late = WorkOrder.work_order("ipd-late-olt-01", @now)
+    assert late["requestedStartDate"] == "2026-12-04T05:00:00.123Z"
+    assert late["requestedCompletionDate"] == "2026-12-04T10:00:00.123Z"
   end
 
   test "the work order is in progress and carries the hostname" do

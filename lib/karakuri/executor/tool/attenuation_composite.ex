@@ -5,35 +5,35 @@ defmodule Karakuri.Executor.Tool.AttenuationComposite do
   Same input and output as `Tool.AttenuationElixir`, so the two can be
   compared side by side.
 
-  The definition is data. This module only adds what a definition can't
-  hold: URLs and credentials from config, and a callback key unique to the call.
+  The definition is data, and calls the API configured as `"oma"` by name.
+  This module only adds what a definition can't hold: a callback key unique to
+  the call, its URL, and the timeout from config.
   """
   @behaviour Karakuri.Executor.Tool
 
+  alias Karakuri.Executor.Apis
   alias Karakuri.Executor.Tool
+  alias Karakuri.Executor.Tool.Params
   alias Karakuri.Executor.Workflow
   alias Karakuri.Executor.Workflow.Step
 
   @impl true
-  def execute(%{device: device, port: port})
-      when is_binary(device) and device != "" and is_binary(port) and port != "" do
-    config = Application.fetch_env!(:karakuri, :attenuation)
-    callback_key = "attenuation-#{System.unique_integer([:positive])}"
+  def execute(input) do
+    with {:ok, device} <- Params.string(input, :device),
+         {:ok, port} <- Params.string(input, :port) do
+      callback_key = "attenuation-#{System.unique_integer([:positive])}"
 
-    args = %{
-      device: device,
-      port: port,
-      measurements_url: "#{config[:api_url]}/optical_level_measurements",
-      callback_key: callback_key,
-      callback_url: "#{config[:callback_url]}/#{callback_key}",
-      auth: config[:auth],
-      timeout: config[:timeout]
-    }
+      args = %{
+        device: device,
+        port: port,
+        callback_key: callback_key,
+        callback_url: Apis.callback_url(callback_key),
+        timeout: Application.fetch_env!(:karakuri, :attenuation)[:timeout]
+      }
 
-    Tool.Composite.run(definition(), args)
+      Tool.Composite.run(definition(), args)
+    end
   end
-
-  def execute(_input), do: {:error, "device and port are required"}
 
   def definition() do
     %Workflow{
@@ -57,9 +57,9 @@ defmodule Karakuri.Executor.Tool.AttenuationComposite do
           tool: Tool.Http,
           input: %{
             method: "POST",
-            url: {:args, :measurements_url},
-            body: {:ref, "request_body", :text},
-            auth: {:args, :auth}
+            api: "oma",
+            path: "/optical_level_measurements",
+            body: {:ref, "request_body", :text}
           }
         },
         %Step{
@@ -73,18 +73,17 @@ defmodule Karakuri.Executor.Tool.AttenuationComposite do
           input: %{key: {:args, :callback_key}, timeout: {:args, :timeout}}
         },
         %Step{
-          name: "details_url",
+          name: "details_path",
           tool: Tool.Template,
           input: %{
-            template: "{a}/{b}",
-            a: {:args, :measurements_url},
-            b: {:ref, "measurement_id", :value}
+            template: "/optical_level_measurements/{a}",
+            a: {:ref, "measurement_id", :value}
           }
         },
         %Step{
           name: "details",
           tool: Tool.Http,
-          input: %{url: {:ref, "details_url", :text}, auth: {:args, :auth}}
+          input: %{api: "oma", path: {:ref, "details_path", :text}}
         },
         %Step{
           name: "results",

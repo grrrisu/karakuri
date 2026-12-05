@@ -65,9 +65,14 @@ defmodule Karakuri.Executor.Tool.AttenuationTest do
                  unquote(tool).execute(%{device: device, port: "2"})
       end
 
-      test "requires device and port" do
-        assert {:error, "device and port are required"} =
-                 unquote(tool).execute(%{device: "ipd-504"})
+      test "names the param that is wrong and what it got" do
+        assert {:error, "port is required"} = unquote(tool).execute(%{device: "ipd-504"})
+
+        assert {:error, "port must be a string, got a list"} =
+                 unquote(tool).execute(%{device: "ipd-504", port: ["ipd-504", "2"]})
+
+        assert {:error, "device must not be empty"} =
+                 unquote(tool).execute(%{device: "", port: "2"})
       end
     end
   end

@@ -390,4 +390,105 @@ defmodule Karakuri.CompilerTest do
              )
     end
   end
+
+  describe "ref types" do
+    # a source step with one output field per type, and a consumer with one param per type
+    @types [:string, :integer, :number, :boolean, :map, :list, :any]
+
+    @source_entry %{
+      key: "source@1",
+      module: RegexTool,
+      input: [],
+      output: Map.new(@types, &{&1, [type: &1]})
+    }
+
+    @sink_entry %{
+      key: "sink@1",
+      module: RegexTool,
+      input: for(type <- @types, do: {type, [type: type, required: false]}),
+      output: %{match: [type: :string]}
+    }
+
+    defp wire(param, value) do
+      spec = %{
+        "name" => "wired",
+        "input" => "text",
+        "steps" => [
+          %{"name" => "src", "tool" => "source@1", "input" => %{}},
+          %{"name" => "sink", "tool" => "sink@1", "input" => %{param => value}}
+        ],
+        "output" => ["ref", "sink", "match"]
+      }
+
+      Compiler.compile(spec, catalog: [@source_entry, @sink_entry])
+    end
+
+    test "equal types fit" do
+      for type <- @types, name = Atom.to_string(type) do
+        assert {:ok, _workflow} = wire(name, ["ref", "src", name])
+      end
+    end
+
+    test "an any param takes every field" do
+      for type <- @types, do: assert({:ok, _} = wire("any", ["ref", "src", Atom.to_string(type)]))
+    end
+
+    test "an any field fits every param" do
+      for type <- @types, do: assert({:ok, _} = wire(Atom.to_string(type), ["ref", "src", "any"]))
+    end
+
+    test "an integer field fits a number param, not the other way round" do
+      assert {:ok, _workflow} = wire("number", ["ref", "src", "integer"])
+
+      assert {:error,
+              [
+                ~s|step "sink": param "integer" expects an integer, but step "src" field "number" is a number|
+              ]} ==
+               wire("integer", ["ref", "src", "number"])
+    end
+
+    test "a mismatch names the param, the field and both types" do
+      assert {:error,
+              [
+                ~s|step "sink": param "string" expects a string, but step "src" field "list" is an array|
+              ]} ==
+               wire("string", ["ref", "src", "list"])
+    end
+
+    test "the workflow's input is a string" do
+      assert {:ok, _workflow} = wire("string", ["args", "text"])
+
+      assert {:error,
+              [~s|step "sink": param "map" expects an object, but the input "text" is a string|]} ==
+               wire("map", ["args", "text"])
+    end
+  end
+
+  describe "urls to configured APIs" do
+    defp http_spec(input) do
+      %{
+        "name" => "fetch",
+        "input" => "text",
+        "steps" => [%{"name" => "fetch", "tool" => "http@1", "input" => input}],
+        "output" => ["ref", "fetch", "body"]
+      }
+    end
+
+    test "a literal url to a configured API's host is an error" do
+      %{base_url: base_url} = Application.fetch_env!(:karakuri, :apis)["oma"]
+
+      assert {:error,
+              [
+                ~s|step "fetch": use api: "iplan" or "oma" and path instead of a url to a configured API|
+              ]} ==
+               Compiler.compile(http_spec(%{"url" => "#{base_url}/optical_level_measurements"}))
+    end
+
+    test "other hosts, other ports and api with path compile" do
+      assert {:ok, _} = Compiler.compile(http_spec(%{"url" => "https://example.com/things"}))
+      assert {:ok, _} = Compiler.compile(http_spec(%{"url" => "http://localhost:4999/api"}))
+      assert {:ok, _} = Compiler.compile(http_spec(%{"api" => "oma", "path" => "/things"}))
+      assert {:ok, _} = Compiler.compile(http_spec(%{"url" => ["args", "text"]}))
+    end
+  end
 end

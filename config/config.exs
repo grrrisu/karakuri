@@ -37,24 +37,18 @@ config :phoenix_live_view,
 # Basic auth for the mock APIs under /api
 config :karakuri, :api_basic_auth, username: "karakuri", password: "karakuri"
 
-# Credentials the http@1 tool can use by name; workflows never carry secrets
-config :karakuri, Karakuri.Executor.Tool.Http,
-  credentials: %{
-    "oma" => {:basic, "karakuri:karakuri"},
-    "iplan" => {:basic, "karakuri:karakuri"}
-  }
+# The APIs tools call, by name (Karakuri.Executor.Apis). Workflows name an API,
+# never a host or a credential. By default, the mocks on this server.
+config :karakuri, :apis, %{
+  "oma" => %{base_url: "http://localhost:4000/api", auth: {:basic, "karakuri:karakuri"}},
+  "iplan" => %{base_url: "http://localhost:4000/api", auth: {:basic, "karakuri:karakuri"}}
+}
 
-# The OMA Attenuation API the attenuation tools call (the mock on this server)
-config :karakuri, :attenuation,
-  api_url: "http://localhost:4000/api",
-  callback_url: "http://localhost:4000/callbacks",
-  auth: "oma",
-  timeout: 120_000
+# Where services call back: callback_url@1 hands out <base_url>/<key>
+config :karakuri, :callbacks, base_url: "http://localhost:4000/callbacks"
 
-# The IPlan Work Order API the iplan_work_order@1 tool calls (the mock on this server)
-config :karakuri, :iplan,
-  api_url: "http://localhost:4000/api",
-  auth: "iplan"
+# How long the attenuation tools wait for the measurement's callback
+config :karakuri, :attenuation, timeout: 120_000
 
 config :karakuri, Karakuri.Mailer, adapter: Swoosh.Adapters.Local
 

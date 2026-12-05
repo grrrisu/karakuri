@@ -20,8 +20,8 @@ Two layers, with a hard line between them:
 | `Designer.Session` | Struct: requirement, sample, `checks_left`, `attempts` (newest first, `%{spec, result, submitted?}`), `messages` (agent events), status, outcome fields. `check_budget/0` (3) is defined only here. |
 | `Designer.Registry` | GenServer: sessions by id, the agent tasks. **The only writer of sessions and the only broadcaster** on `"design:<id>"`. Every write goes through `put_session/3`: store, then broadcast what changed. |
 | `Designer.AgentTask` | Starts the Jido agent and a task under `Designer.TaskSupervisor` that calls `ask_stream`, forwards events to the Registry (dropping `:llm_delta`, `:checkpoint`, `:keepalive`), then `await`s. Builds the user prompt: `<requirement>` + `<sample_input>`. |
-| `Designer.Report` | Run results → JSON-shaped maps for the model: `status` `"passed" | "invalid" | "failed" | "refused"`, step outputs truncated to 500 chars, errors rendered as strings. |
-| `Designer.Prompt` | Generated prompt parts: `catalog/0` (agent-visible tools), `tools/0`, `apis/0` (`priv/designer/apis/*.md` with URLs and the credentials' *name* filled from config). |
+| `Designer.Report` | Run results → JSON-shaped maps for the model: `status` `"passed" | "invalid" | "failed" | "refused"`, output fields over 1500 bytes of JSON replaced by a summary (`<object, N bytes, keys: …>`, `<array of N items, M bytes>`), strings cut to 500 chars, errors rendered as strings. The execution keeps full values. |
+| `Designer.Prompt` | Generated prompt parts: `catalog/0` (agent-visible tools), `tools/0`, `apis/0` (every `priv/designer/apis/*.md`: API names and paths, no hosts, no credentials). `Designer.run/2` compiles against `catalog/0`. |
 | `Designer.Agent` | `use Jido.AI.Agent`: hand-written `@instructions`, tools, `max_iterations: 8`, `tool_timeout_ms: 90_000`, `model: :capable`. `system_prompt/0` = instructions + `Prompt.tools/0` + `Prompt.apis/0`. |
 | `Designer.Agent.RequestTransformer` | Replaces the system message on **every** LLM request with `Agent.system_prompt/0`, then applies `DropPreviousResponseId`. |
 | `Designer.Agent.DropPreviousResponseId` | Workaround for jido_ai 2.4.0 + req_llm 1.28.0 (TODO P3). Delete when fixed upstream. |
@@ -56,7 +56,7 @@ Two layers, with a hard line between them:
 | how the agent works, spec rules, general behaviour | `@instructions` in `Designer.Agent` |
 | what a tool looks like to the agent | its `Karakuri.Toolbox` catalog entry (description, param/output `doc`, `example`). Never hand-write tool docs into the prompt. |
 | which tools the agent sees | `designer?: false` on the entry, or `config :karakuri, :designer_hidden_tools` |
-| how an external API is described | `priv/designer/apis/<api>.md` with `{api_url}`/`{callback_url}`/`{auth}` placeholders, read by `Prompt.apis/0` |
+| how an external API is described | `priv/designer/apis/<api>.md`, read whole by `Prompt.apis/0`: the API's name in `config :karakuri, :apis` and paths, never a host |
 | when a tool call ends a session, costs a check, is refused | `Karakuri.Designer` |
 | what the model sees of a result | `Designer.Report` |
 | the model | `config :jido_ai, :model_aliases` (`:capable`: Haiku in dev, Sonnet elsewhere). `Agent.model/0` must match `model:`. |
@@ -91,7 +91,7 @@ A real-model run going wrong is first a finding, not a prompt edit: record it in
 
 **Dry runs are real.** A check runs side-effecting tools for real (POSTs, callbacks). Don't stub them inside `run/2`; the `side_effects?` flag is where a future stub or refusal hooks in (TODO O7).
 
-**No credentials in the prompt or in a definition.** API references carry the credentials' *name* (`{auth}`), filled from config.
+**No hosts or credentials in the prompt or in a definition.** API references name the API (`api: "oma"`); base URLs and auth live in `config :karakuri, :apis`. The compiler refuses an `http@1` literal url to a configured host.
 
 **Humans review, they don't edit.** Save may rename, never change steps.
 
@@ -106,7 +106,7 @@ Scenario by requirement text: `"wait"` (blocks until `:go` is sent to the agent 
 ```
 mix karakuri.design "<requirement>" --sample "<text>"     # or --sample-file path
   --mock           scripted agent instead of the real one
-  --generic-only   hide attenuation_composite@1 too
+  --generic-only   hide attenuation_composite@1 too (the IPlan tools stay)
   --dump path      write the whole session (inspect, no limits)
 ```
 
@@ -118,6 +118,6 @@ It serves the endpoint itself (OMA callbacks must reach this VM), so stop `mix p
 - **Don't miss events:** start with a `"wait: "` requirement, subscribe to `Designer.topic(id)`, then `DesignerHelpers.release_agent/2`. Wait with `assert_receive {:design_ended, ^id, status}`; for the stream's end, `{:design_event, ^id, %{kind: :request_completed}}`. In a LiveView test, `_ = :sys.get_state(Registry)` after that before rendering.
 - **Test `run/2` and `Report` with fixtures** — no Registry, no agent, no network.
 - **Tests that hit the OMA mock** (`"optical"`, `http@1`) run `async: false` with `Req.Test.set_req_test_to_shared()` and stub `Karakuri.Executor.Tool.Http` and `Karakuri.Api.OpticalLevelMeasurements` to `KarakuriWeb.Endpoint` (see `optical_demo_test.exs`). Use a unique device name per test: the mock refuses (HTTP 400) a second measurement of the same device and port while one is running.
-- **Prompt changes:** `prompt_test.exs` asserts on what the agent sees (visible/hidden tools, flags, API reference without credentials). Tests that change app config are `async: false` and restore it in `on_exit`.
+- **Prompt changes:** `prompt_test.exs` asserts on what the agent sees (visible/hidden tools, flags, API reference without hosts or credentials, the prompt cache option surviving the transformer). Tests that change app config are `async: false` and restore it in `on_exit`.
 - **Assert on statuses and tags, not prose.** Refusal reasons and Report errors are text for the model and will change.
 - Never call the real model from `mix test`.

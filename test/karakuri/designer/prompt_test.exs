@@ -38,29 +38,38 @@ defmodule Karakuri.Designer.PromptTest do
   end
 
   describe "apis/0" do
-    test "has the configured URLs and the credentials' name" do
-      config = Application.fetch_env!(:karakuri, :attenuation)
+    test "names every configured api and gives paths, no hosts" do
       apis = Prompt.apis()
 
-      assert apis =~ "POST #{config[:api_url]}/optical_level_measurements"
-      assert apis =~ "#{config[:callback_url]}/<key>"
-      assert apis =~ ~s("auth": "#{config[:auth]}")
-      refute apis =~ ~r/\{(api_url|callback_url|auth)\}/
+      for name <- Karakuri.Executor.Apis.names(), do: assert(apis =~ ~s(api: "#{name}"))
+      assert apis =~ "POST path /optical_level_measurements"
+      assert apis =~ "callback_url@1"
+      assert apis =~ "iplan_work_order@1"
+
+      refute apis =~ "localhost"
+      refute apis =~ "http://"
+
+      for %{base_url: base_url} <- Map.values(Application.fetch_env!(:karakuri, :apis)),
+          do: refute(apis =~ base_url)
     end
 
     test "contains no credential value" do
-      apis = Prompt.apis()
+      prompt = Agent.system_prompt()
 
       secrets =
-        for {_name, {_kind, secret}} <-
-              Application.fetch_env!(:karakuri, Karakuri.Executor.Tool.Http)[:credentials],
+        for %{auth: {_kind, secret}} <- Map.values(Application.fetch_env!(:karakuri, :apis)),
             part <- [secret | String.split(secret, ":")],
             do: part
 
       secrets = secrets ++ [Application.fetch_env!(:karakuri, :api_basic_auth)[:password]]
 
-      for secret <- Enum.uniq(secrets), do: refute(apis =~ secret, "leaks #{inspect(secret)}")
+      for secret <- Enum.uniq(secrets), do: refute(prompt =~ secret, "leaks #{inspect(secret)}")
     end
+  end
+
+  test "the instructions say the input is one string, even for a JSON sample" do
+    assert Agent.system_prompt() =~
+             "If the sample is JSON, it arrives as one\nstring; read its fields with json@1."
   end
 
   describe "RequestTransformer" do
@@ -94,6 +103,22 @@ defmodule Karakuri.Designer.PromptTest do
 
       assert {:ok, %{llm_opts: [provider_options: [thinking: %{}]]}} =
                RequestTransformer.transform_request(request, nil, nil, %{})
+    end
+
+    test "keeps the prompt cache option" do
+      [provider_options: provider_options] = Agent.strategy_opts()[:llm_opts]
+      assert provider_options[:anthropic_prompt_cache] == true
+
+      request = request([], [{:previous_response_id, "msg_1"} | provider_options])
+
+      assert {:ok, %{llm_opts: [provider_options: [anthropic_prompt_cache: true]]}} =
+               RequestTransformer.transform_request(request, nil, nil, %{})
+
+      # without previous_response_id the request's llm_opts are left alone
+      assert {:ok, overrides} =
+               RequestTransformer.transform_request(request([], provider_options), nil, nil, %{})
+
+      refute Map.has_key?(overrides, :llm_opts)
     end
   end
 end

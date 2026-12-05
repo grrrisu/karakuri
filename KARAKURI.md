@@ -1,6 +1,6 @@
 # Karakuri
 
-Concept. Last updated 2026-12-04. Work items — bugs, next steps, open decisions — live in [TODO.md](TODO.md).
+Concept. Last updated 2026-12-05. Work items — bugs, next steps, open decisions — live in [TODO.md](TODO.md).
 
 ## Idea
 
@@ -28,7 +28,7 @@ If that works convincingly, it's worth following up. Anything not needed for tha
 ## Demo
 
 1. **`extract_number`, designed in the browser** — regex steps only. On `/designer`, describe what to extract ("Extract the number from the text.") and paste a sample. The session page shows the agent working live: its drafts, each check's result, its reasoning (collapsed). When it submits, the page shows the extracted values from the dry run; check them, name the workflow and Save. Open it under `/workflows/<name>` and run it on a different text. Unset the API key, restart, run it again: it still works — the designer is gone, the workflow isn't.
-2. **Measure optical levels, against the mock OMA Attenuation API.** On `/designer`, ask "Measure the optical levels of the given port and return the rx levels with their status." with the sample `{"device": "ipd-504", "port": "2"}`. The agent picks `attenuation_composite@1` (or, with `--generic-only` in `mix karakuri.design`, wires `uuid@1` → `template@1` → `http@1` → `callback@1` → `json@1` → `http@1` → `json@1` itself). Every check really POSTs a measurement to the mock API on this server and waits for its callback, about 3 s. The review says so: "This dry run called external systems: …" and "Results will differ between runs." Save it, and run it under `/workflows/<name>` with another port.
+2. **Measure optical levels, against the mock OMA Attenuation API.** On `/designer`, ask "Measure the optical levels of the given port and return the rx levels with their status." with the sample `{"device": "ipd-504", "port": "2"}`. The agent picks `attenuation_composite@1` (or, with `--generic-only` in `mix karakuri.design`, wires `callback_url@1` → `template@1` → `http@1` → `callback@1` → `json@1` → `template@1` → `http@1` itself). Every check really POSTs a measurement to the mock API on this server and waits for its callback, about 3 s. The review says so: "This dry run called external systems: …" and "Results will differ between runs." Save it, and run it under `/workflows/<name>` with another port.
 
 ## Architecture
 
@@ -96,12 +96,16 @@ Each catalog entry declares two flags (decided 2026-12-04):
 
 | Flag | True for | Means |
 | --- | --- | --- |
-| `deterministic?` | `regex@1`, `json@1`, `template@1` | the same input always gives the same output |
+| `deterministic?` | `regex@1`, `json@1`, `template@1`, `tmf_reader@1` | the same input always gives the same output |
 | `side_effects?` | `http@1` (a POST may change things), `callback@1` (consumes a callback), both attenuation tools | running it changes or consumes something outside the run |
 
-`uuid@1` is neither: not deterministic, no side effects. Today only the agent's prompt and the review page read the flags.
+`uuid@1`, `callback_url@1`, `date_window@1` (reads the clock) and `iplan_work_order@1` (reads an API) are neither. Today only the agent's prompt and the review page read the flags.
 
-**Callback keys come from `uuid@1`.** A workflow builds its callback URL from a fresh UUID and waits on the same key, so concurrent runs of one workflow never take each other's callback.
+**APIs are named, hosts live in config** (decided 2026-12-05). `config :karakuri, :apis` maps a name to a base URL and its auth (`"oma"`, `"iplan"`); `config :karakuri, :callbacks` has the base URL callbacks arrive on. Both follow `PORT` outside test. A definition names the API: `http@1` with `api: "oma", path: "/optical_level_measurements"` gets the base URL and credentials from config; a plain `url` gets no auth, and giving both or neither is an error. The domain tools call their API by name too. So a saved workflow runs in any environment, and no definition or API reference carries a host or a secret. The compiler refuses an `http@1` literal `url` to a configured API's host (`use api: "oma" and path instead of a url to a configured API`), reading the hosts from config when the spec is compiled. `Karakuri.Executor.Apis` is the one place that reads this config.
+
+**Callback keys come from `callback_url@1`.** It makes a fresh key and the URL `<callbacks base_url>/<key>`; the workflow gives the service the URL and waits with `callback@1` on the key, so concurrent runs of one workflow never take each other's callback, and the definition never holds our own host. `uuid@1` stays for other ids.
+
+**A condition is a guard tool** (decided 2026-12-05). Definitions have no branching, so a check that must hold before later steps is a tool that returns `{:error, _}` when it doesn't: the step fails with `:tool_result` and the run halts there. `date_window@1` is the first: it passes when `from <= at <= to` (ISO 8601 with offset, both limits included, `at` defaults to now) and fails with `"<at> is after to <to>"` otherwise. In the IPlan flow it sits between `iplan_work_order@1` and the measurement, so an overdue work order is never measured.
 
 **Names.** Names the model supplies (workflow, step, arg names) stay strings. Names from the catalog (tool keys, param and output fields) may be atoms. Never `String.to_atom` on model output.
 
@@ -119,7 +123,9 @@ Two layers with a hard line between them.
 | `{:error, {:invalid, [message]}}` | the compiler rejected it |
 | `{:error, {:dry_run_failed, %Execution{}}}` | compiled, but a step failed on the sample |
 
-`Designer.Report` turns these results into the JSON-shaped maps the agent reads (truncated outputs, errors rendered as strings). Both are testable with fixtures and no network.
+`Designer.Report` turns these results into the JSON-shaped maps the agent reads (shortened outputs, errors rendered as strings). Both are testable with fixtures and no network.
+
+**Reports are compact** (decided 2026-12-05). A step output field, or the workflow's output, that encodes to more than 1500 bytes of JSON reaches the agent as a summary: `"<object, 15562 bytes, keys: …; read values with a tool>"` or `"<array of N items, M bytes>"`. Strings are cut to 500 characters as before. The agent learns the shape, not the content, and reads values with a tool; a 15 KB work order no longer goes into every check result. Only the report shortens: the stored `%Execution{}` and the UI keep full values.
 
 `run/2` knows nothing about sessions, budgets or the model.
 
@@ -164,7 +170,7 @@ Karakuri.Designer.Actions.*          one Jido.Action per agent-facing function, 
 
 The catalog and the spec rules go into the system prompt rather than a `list_tools` tool: the agent needs them every time, and a lookup tool costs a round trip. Revisit when the catalog grows.
 
-**The prompt is generated at runtime.** `Designer.Agent.system_prompt/0` is the hand-written instructions plus `Designer.Prompt.tools/0` (every agent-visible catalog entry: params, output, flags, example step) and `Designer.Prompt.apis/0` (the API reference for the generic tools, `priv/designer/apis/*.md` with URLs and the credentials' *name* filled from config, never the credentials). jido_ai only takes a compile-time `system_prompt:`, so `Designer.Agent.RequestTransformer` puts the generated prompt in place of the system message on every LLM request; config and hidden tools apply without recompiling.
+**The prompt is generated at runtime.** `Designer.Agent.system_prompt/0` is the hand-written instructions plus `Designer.Prompt.tools/0` (every agent-visible catalog entry: params, output, flags, example step) and `Designer.Prompt.apis/0` (every API reference in `priv/designer/apis/*.md`: API names and paths, never hosts or credentials). jido_ai only takes a compile-time `system_prompt:`, so `Designer.Agent.RequestTransformer` puts the generated prompt in place of the system message on every LLM request; config and hidden tools apply without recompiling. The system prompt and the tools are cached between turns (`anthropic_prompt_cache: true` in the agent's `llm_opts`; the transformer keeps it).
 
 **The agent names the input, our code binds it.** The spec declares the arg name (`"input": "invoice_text"`); `Designer.run/2` runs the dry run with `%{workflow.input => session.sample}`. Whatever the name, the value is always the user's sample.
 
@@ -174,7 +180,7 @@ The catalog and the spec rules go into the system prompt rather than a `list_too
 
 **The dry run is real** (decided 2026-12-04). A check runs every step for real, side effects included: a check of an OMA workflow POSTs a measurement and waits for its callback. Nothing is stubbed. Against the mock API that is harmless; before a real API is reachable, the `side_effects?` flag is where a stub or a refusal would hook in. The prompt tells the agent that such steps run for real and not to check more often than needed; the review page and each attempt in the timeline list the tools that called external systems, and say when results will differ between runs. The agent's tool timeout is 90 s (jido_ai's `tool_timeout_ms`, default 15 s), and a dry run that is killed leaves no callback waiter behind: `Executor.Callbacks` monitors waiters and drops them on `:DOWN`.
 
-**Which tools the agent sees** (decision 8, for the agent, 2026-12-04): the agent's catalog (`Designer.Prompt.catalog/0`) lists `attenuation_composite@1` and hides `attenuation_elixir@1` (`designer?: false`). Both keep working in hand-built workflows, and the compiler accepts both. `config :karakuri, :designer_hidden_tools` hides more; `mix karakuri.design --generic-only` uses it to hide the composite tool too.
+**Which tools the agent sees** (decision 8, for the agent, 2026-12-04): the agent's catalog (`Designer.Prompt.catalog/0`) lists `attenuation_composite@1` and hides `attenuation_elixir@1` (`designer?: false`). Both keep working in hand-built workflows, and the compiler accepts both. `config :karakuri, :designer_hidden_tools` hides more; `mix karakuri.design --generic-only` uses it to hide the composite tool too (the IPlan tools stay: they are the only documented way to the IPlan API). A dry run compiles against the agent's catalog, so a hidden tool is unknown there and missing from the "unknown tool" message; hand-built workflows compile against the full catalog.
 
 **Limits are ours, not Jido's.** `Designer` counts checks per session and answers `{status: "refused", reason: "check budget exhausted (3 of 3 used)"}` after N, where N is `Session.check_budget/0`, currently 3. Jido's iteration limit is a backstop, not the budget.
 
@@ -323,7 +329,7 @@ Impossible is a legitimate answer, not a failure.
 
 ## Compiler
 
-Validates in phases — shape, tool resolution, params, refs, output — and collects every error in a phase before stopping. Literal params are type-checked against the catalog: `string`, `integer`, `number`, `boolean`, `map` (a JSON object), `list` (a JSON array), `any`; a type the compiler doesn't know is reported as an error, not a crash. `compile/2` takes `catalog:` for tests. Messages are prefixed `step "<name>": ` or `workflow: ` and list the valid alternatives when the set is closed (`unknown tool "regexp@1" (available: regex@1)`). These messages are what the model reads, so they're written for it.
+Validates in phases — shape, tool resolution, params, refs, output — and collects every error in a phase before stopping. Literal params are type-checked against the catalog: `string`, `integer`, `number`, `boolean`, `map` (a JSON object), `list` (a JSON array), `any`; a type the compiler doesn't know is reported as an error, not a crash. Refs are type-checked too (2026-12-05): the referenced output field's catalog type must fit the param's — equal, either side `any`, or `integer` into `number` — and the workflow's input is a string (`param "port" expects a string, but step "port" field "values" is an array`). `compile/2` takes `catalog:` for tests. Messages are prefixed `step "<name>": ` or `workflow: ` and list the valid alternatives when the set is closed (`unknown tool "regexp@1" (available: regex@1)`). These messages are what the model reads, so they're written for it.
 
 ## Settled
 
@@ -338,4 +344,4 @@ Validates in phases — shape, tool resolution, params, refs, output — and col
 
 ## Open questions
 
-- Saved workflows carry the API's base URL as a literal (the agent copies it from the API reference), so a workflow is tied to the environment it was designed in. See TODO.md › OMA designer.
+- **A guard that fails on the sample.** The submit gate accepts only a workflow whose dry run passes on the sample. With a sample that correctly trips a guard (an overdue work order), the right workflow halts at the guard, can't be submitted, and isn't impossible either: in the 2026-12-05 run the agent explained this and ended without submitting, so the session failed. See TODO.md › Multi-API.

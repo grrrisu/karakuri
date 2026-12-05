@@ -17,7 +17,8 @@ Independence from the designer is not the same as "no external calls." A tool ma
 | `Karakuri.Executor.Workflow` | Definition structs — `%Workflow{}`, `%Workflow.Step{}` — plus the seeded `example_extract_number/0`. |
 | `Karakuri.Executor.Execution` | Run record — `%Execution{}`, `%Execution.Step{}`. |
 | `Karakuri.Executor.Tool` | Behaviour every tool implements. |
-| `Karakuri.Executor.Tool.*` | The tools: `Regex`, `Http`, `Json`, `Template`, `Callback`, `Uuid`, and the domain tools `AttenuationComposite` / `AttenuationElixir` (`Composite` runs a definition as a tool body). |
+| `Karakuri.Executor.Tool.*` | The tools: `Regex`, `Http`, `Json`, `Template`, `Callback`, `CallbackUrl`, `Uuid`, the guard `DateWindow`, and the domain tools `AttenuationComposite` / `AttenuationElixir`, `IplanWorkOrder`, `TmfReader` (`Composite` runs a definition as a tool body; `Params` checks inputs with messages like `port must be a string, got a list`). |
+| `Karakuri.Executor.Apis` | The named APIs (`config :karakuri, :apis`: base URL + auth) and the callbacks' base URL. `http@1` with `api` + `path`, the domain tools and the compiler's url guard read config only through it. |
 | `Karakuri.Executor.Callbacks` | Inbox for inbound `/callbacks/<key>` requests; `callback@1` waits on it. Monitors waiters and drops dead ones. |
 | `Karakuri.Toolbox` | The catalog: tool key, module, description, params, output fields, example, `deterministic?`, `side_effects?`, optional `designer?: false`. `entry_for_module/1` maps a compiled step back to its entry. |
 | `Karakuri.Compiler` | Spec JSON (string or decoded map) → `%Workflow{}`. Executor side: anything that loads a spec uses it, not only the designer. Validates in phases (shape, tools, params, refs, output) and returns `{:error, [String.t()]}` with every error of the failing phase, written for the model. |
@@ -94,7 +95,9 @@ Rules:
 - **Retry inside the tool, never in the executor.** A network retry belongs in the tool so it re-fetches without re-running upstream steps.
 - **Shell out with MuonTrap, not `System.cmd`** — timeouts, and no orphaned OS processes when the task dies.
 - **Declare `deterministic?` and `side_effects?` in the catalog entry.** A tool that calls a model, reads the clock, makes up values or hits a changing source is not deterministic; one that changes or consumes something outside the run (a POST, a callback) has side effects. Don't claim otherwise to make a workflow look better — dry runs run side effects for real, and the review page lists them.
-- **No fixed callback keys.** A workflow that waits for a callback takes its key from `uuid@1`, so concurrent runs don't take each other's callback.
+- **No fixed callback keys.** A workflow that waits for a callback takes its key and URL from `callback_url@1`, so concurrent runs don't take each other's callback.
+- **No hosts in definitions.** Call a configured API by name (`http@1` with `api` + `path`, or `Apis.fetch/1` in a domain tool); a plain `url` gets no auth.
+- **A condition is a guard tool:** return `{:error, _}` when it doesn't hold, so the run halts (`date_window@1`).
 
 ### `Tool.Regex`
 
@@ -110,7 +113,7 @@ Capture groups are counted from the **pattern**, not from the match, because `Re
 
 ### Tools that call an external service or a model
 
-Same contract, plus: a timeout and retry-on-transient inside the tool; a stable output shape (ask the service for structured output, return named fields); credentials from config, never from the definition — a definition is data that gets shown in a UI. A non-deterministic step can't be replayed, so its fixture tests assert on shape, not content.
+Same contract, plus: a timeout and retry-on-transient inside the tool; a stable output shape (ask the service for structured output, return named fields); base URL and credentials from `config :karakuri, :apis` by name, never from the definition — a definition is data that gets shown in a UI. A non-deterministic step can't be replayed, so its fixture tests assert on shape, not content.
 
 ## Rules that are easy to break
 

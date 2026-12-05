@@ -1,4 +1,5 @@
 defmodule Karakuri.Designer do
+  alias Karakuri.Designer.Prompt
   alias Karakuri.Designer.Registry
   alias Karakuri.Designer.Report
   alias Karakuri.Designer.Session
@@ -23,13 +24,17 @@ defmodule Karakuri.Designer do
   @doc """
   Compiles `spec` and dry-runs it on `sample`. Knows nothing about sessions,
   budgets or the model.
+
+  Compiles against the tools the agent sees (`Prompt.catalog/0`), so a hidden
+  tool is unknown here and missing from the "unknown tool" message.
+  Hand-built workflows don't come through here.
   """
   @spec run(String.t() | map(), String.t()) ::
           {:ok, Workflow.t(), Execution.t()}
           | {:error, {:invalid, [String.t()]}}
           | {:error, {:dry_run_failed, Execution.t()}}
   def run(spec, sample) do
-    case Compiler.compile(spec) do
+    case Compiler.compile(spec, catalog: Prompt.catalog()) do
       {:ok, workflow} ->
         execution = Executor.execute(workflow, %{workflow.input => sample}, self())
         flush_notifications(workflow.name)
