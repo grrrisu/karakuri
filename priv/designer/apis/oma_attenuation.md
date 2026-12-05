@@ -1,13 +1,13 @@
-OMA Attenuation API (optical level measurements)
+OMA Attenuation API (optical level measurements), api: "oma"
 Measures the optical levels (tx/rx in dBm) of one port, at both site ends of the link.
 A measurement is asynchronous: you request it, the API calls you back when it is
 done, and then you fetch the results.
 
-Base URL: {api_url}
-Auth: pass "auth": "{auth}" to every http@1 call to this API. Never put credentials in a workflow.
+Call it with http@1 and "api": "oma" plus a "path". The base URL and the credentials
+come from config; never put a URL or credentials of this API in a workflow.
 
 1. Start a measurement
-   POST {api_url}/optical_level_measurements
+   POST path /optical_level_measurements
    Body:
    {"optical_level_measurement": {
      "access_device": "<device, e.g. ipd-504>",
@@ -18,13 +18,13 @@ Auth: pass "auth": "{auth}" to every http@1 call to this API. Never put credenti
 
 2. The callback
    When the measurement is done, the API POSTs to the callback_url you gave it.
-   Use {callback_url}/<key> as callback_url and wait with callback@1 on the same key.
-   The key must come from uuid@1, so every run waits for its own callback.
+   Get the URL and its key from callback_url@1: pass its "url" as callback_url and
+   wait with callback@1 on its "key".
    The callback's params: {"optical_level_measurement_id": 17}
    It takes a few seconds. callback@1's "timeout" must be at most 60000.
 
 3. Fetch the results
-   GET {api_url}/optical_level_measurements/<id>
+   GET path /optical_level_measurements/<id>
    Answers:
    {"optical_level_measurement": {
      "id": 17,

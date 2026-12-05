@@ -1,8 +1,7 @@
 defmodule Karakuri.Executor.Tool.Uuid do
   @moduledoc """
-  Makes a random UUID, different on every run. Meant for callback keys: a
-  workflow builds its callback URL from it and waits on the same key, so two
-  runs never take each other's callback.
+  Makes a random UUID, different on every run. For callback keys, use
+  `Tool.CallbackUrl`, which also builds the URL.
   """
   @behaviour Karakuri.Executor.Tool
 

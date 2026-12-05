@@ -52,17 +52,19 @@ end
 config :karakuri, KarakuriWeb.Endpoint,
   http: [port: String.to_integer(System.get_env("PORT", "4000"))]
 
-# The attenuation and IPlan tools call the mock APIs on this server, so their
-# URLs follow the port. Otherwise a second server on another port would call the
-# first one, and the callbacks would land there.
+# The tools call the mock APIs on this server, so their URLs follow the port.
+# Otherwise a second server on another port would call the first one, and the
+# callbacks would land there. The map replaces the one in config.exs whole.
 if config_env() != :test and System.get_env("PORT") do
   base_url = "http://localhost:#{System.get_env("PORT")}"
+  mock_auth = {:basic, "karakuri:karakuri"}
 
-  config :karakuri, :attenuation,
-    api_url: "#{base_url}/api",
-    callback_url: "#{base_url}/callbacks"
+  config :karakuri, :apis, %{
+    "oma" => %{base_url: "#{base_url}/api", auth: mock_auth},
+    "iplan" => %{base_url: "#{base_url}/api", auth: mock_auth}
+  }
 
-  config :karakuri, :iplan, api_url: "#{base_url}/api"
+  config :karakuri, :callbacks, base_url: "#{base_url}/callbacks"
 end
 
 if config_env() == :prod do

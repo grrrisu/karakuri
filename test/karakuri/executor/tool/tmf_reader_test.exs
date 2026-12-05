@@ -43,11 +43,14 @@ defmodule Karakuri.Executor.Tool.TmfReaderTest do
              TmfReader.execute(%{work_order: work_order, property: "port"})
   end
 
-  test "refuses other properties and missing input" do
+  test "refuses other properties and wrong input" do
     assert {:error, ~s/unsupported property "slot", supported: port/} =
              TmfReader.execute(%{work_order: %{}, property: "slot"})
 
-    assert {:error, "work_order and property are required"} =
-             TmfReader.execute(%{work_order: %{}})
+    assert {:error, "property is required"} = TmfReader.execute(%{work_order: %{}})
+    assert {:error, "work_order is required"} = TmfReader.execute(%{property: "port"})
+
+    assert {:error, "work_order must be an object, got a list"} =
+             TmfReader.execute(%{work_order: [%{}], property: "port"})
   end
 end

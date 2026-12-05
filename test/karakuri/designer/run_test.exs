@@ -31,11 +31,42 @@ defmodule Karakuri.Designer.RunTest do
 
   test "an invalid spec returns the compiler errors" do
     spec = put_in(spec()["steps"], [%{hd(spec()["steps"]) | "tool" => "regexp@1"}])
-    available = Enum.join(Karakuri.Toolbox.tool_keys(), ", ")
+    available = Enum.map_join(Karakuri.Designer.Prompt.catalog(), ", ", & &1.key)
 
     assert Designer.run(spec, "The answer is 42") ==
              {:error,
               {:invalid, [~s|step "number": unknown tool "regexp@1" (available: #{available})|]}}
+  end
+
+  describe "tools hidden from the agent" do
+    defp elixir_attenuation_spec do
+      %{
+        "name" => "measure",
+        "input" => "device",
+        "steps" => [
+          %{
+            "name" => "measure",
+            "tool" => "attenuation_elixir@1",
+            "input" => %{"device" => ["args", "device"], "port" => "2"}
+          }
+        ],
+        "output" => ["ref", "measure", "rx"]
+      }
+    end
+
+    test "are unknown to a dry run, and not offered in its message" do
+      assert {:error, {:invalid, [message]}} = Designer.run(elixir_attenuation_spec(), "ipd-1")
+
+      assert message =~ ~s|unknown tool "attenuation_elixir@1"|
+      refute message =~ "available: " <> "attenuation_elixir@1"
+      refute message =~ ", attenuation_elixir@1"
+      assert message =~ "attenuation_composite@1"
+    end
+
+    test "still compile for hand-built workflows" do
+      assert {:ok, %{steps: [%{tool: Karakuri.Executor.Tool.AttenuationElixir}]}} =
+               Karakuri.Compiler.compile(elixir_attenuation_spec())
+    end
   end
 
   test "a spec that fails on the sample returns the failed execution" do

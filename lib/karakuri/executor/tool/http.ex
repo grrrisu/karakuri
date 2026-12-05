@@ -2,15 +2,19 @@ defmodule Karakuri.Executor.Tool.Http do
   @moduledoc """
   Sends one HTTP request and returns the response body as a string.
 
-  A non-2xx status is an `{:error, _}`. Req retries transient failures of
-  GET and HEAD requests.
+  The target is either a plain `url` (no auth), or a configured API by name
+  plus a `path`: `api: "oma", path: "/optical_level_measurements"`. The API's
+  base URL and credentials come from `Karakuri.Executor.Apis`, never from the
+  definition.
 
-  Credentials never come from the definition: `auth` names an entry in
-  `config :karakuri, #{inspect(__MODULE__)}, credentials: %{name => req_auth}`,
-  e.g. `%{"oma" => {:basic, "user:password"}}`. `:req_options` in the same
-  config is merged into every request (tests plug `Req.Test` there).
+  A non-2xx status is an `{:error, _}`. Req retries transient failures of
+  GET and HEAD requests. `:req_options` in `config :karakuri,
+  #{inspect(__MODULE__)}` is merged into every request (tests plug `Req.Test`
+  there).
   """
   @behaviour Karakuri.Executor.Tool
+
+  alias Karakuri.Executor.Apis
 
   @methods %{
     "GET" => :get,
@@ -21,9 +25,9 @@ defmodule Karakuri.Executor.Tool.Http do
   }
 
   @impl true
-  def execute(%{url: url} = input) when is_binary(url) do
-    with {:ok, method} <- method(Map.get(input, :method, "GET")),
-         {:ok, auth} <- auth(Map.get(input, :auth)) do
+  def execute(input) do
+    with {:ok, url, auth} <- target(input),
+         {:ok, method} <- method(Map.get(input, :method, "GET")) do
       options =
         [method: method, url: url, decode_body: false]
         |> Keyword.merge(auth)
@@ -43,7 +47,31 @@ defmodule Karakuri.Executor.Tool.Http do
     end
   end
 
-  def execute(_input), do: {:error, "url is required"}
+  defp target(%{url: url} = input) when is_binary(url) and url != "" do
+    if Map.has_key?(input, :api) or Map.has_key?(input, :path),
+      do: target_error(),
+      else: {:ok, url, []}
+  end
+
+  defp target(%{api: api, path: path} = input) when is_binary(api) and is_binary(path) do
+    cond do
+      Map.has_key?(input, :url) ->
+        target_error()
+
+      not String.starts_with?(path, "/") ->
+        {:error, ~s|path must start with "/", got #{inspect(path)}|}
+
+      true ->
+        with {:ok, %{base_url: base_url} = api} <- Apis.fetch(api) do
+          auth = if api[:auth], do: [auth: api.auth], else: []
+          {:ok, base_url <> path, auth}
+        end
+    end
+  end
+
+  defp target(_input), do: target_error()
+
+  defp target_error, do: {:error, "give either url, or api and path"}
 
   defp method(method) when is_binary(method) do
     case Map.fetch(@methods, String.upcase(method)) do
@@ -53,15 +81,6 @@ defmodule Karakuri.Executor.Tool.Http do
   end
 
   defp method(method), do: {:error, "unsupported method #{inspect(method)}"}
-
-  defp auth(nil), do: {:ok, []}
-
-  defp auth(name) do
-    case config(:credentials, %{}) do
-      %{^name => auth} -> {:ok, [auth: auth]}
-      _ -> {:error, "unknown credentials #{inspect(name)}"}
-    end
-  end
 
   defp body(nil), do: []
 

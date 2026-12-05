@@ -8,6 +8,7 @@ defmodule Karakuri.Compiler do
   and list the valid alternatives when the set is closed.
   """
 
+  alias Karakuri.Executor.Apis
   alias Karakuri.Executor.Workflow
   alias Karakuri.Toolbox
 
@@ -176,11 +177,31 @@ defmodule Karakuri.Compiler do
           error = type_error(entry.input[catalog_keys[name]][:type], value),
           do: ~s|#{prefix}: param "#{name}" #{error}|
 
-    case unknown_errors ++ missing_errors ++ type_errors do
+    case unknown_errors ++ missing_errors ++ type_errors ++ url_errors(prefix, entry, params) do
       [] -> {:ok, Enum.map(params, fn {name, value} -> {catalog_keys[name], value} end)}
       errors -> {:error, errors}
     end
   end
+
+  # A literal url to a configured API or to our callbacks would put a host into
+  # the definition. The hosts are read from config when the spec is compiled.
+  defp url_errors(prefix, %{key: "http@1"}, params) do
+    with {"url", url} when is_binary(url) <- List.keyfind(params, "url", 0),
+         owner when not is_nil(owner) <- Apis.owner(url) do
+      case owner do
+        :callbacks ->
+          [~s|#{prefix}: use callback_url@1 instead of a url to this server's callbacks|]
+
+        {:apis, names} ->
+          apis = Enum.map_join(names, " or ", &~s|"#{&1}"|)
+          [~s|#{prefix}: use api: #{apis} and path instead of a url to a configured API|]
+      end
+    else
+      _ -> []
+    end
+  end
+
+  defp url_errors(_prefix, _entry, _params), do: []
 
   # `nil` when `value` fits `type`. A type the compiler doesn't know is a catalog
   # bug, reported instead of crashing.
@@ -219,9 +240,12 @@ defmodule Karakuri.Compiler do
     step_params
     |> Enum.map(fn {key, value} ->
       if ref?(value) do
-        case compile_ref(value, scope, ~s|param "#{key}"|) do
-          {:ok, ref} -> {:ok, {key, ref}}
+        with {:ok, ref} <- compile_ref(value, scope, ~s|param "#{key}"|),
+             nil <- ref_type_error(key, entry.input[key][:type], ref, scope) do
+          {:ok, {key, ref}}
+        else
           {:error, message} -> {:error, ["#{prefix}: #{message}"]}
+          message -> {:error, ["#{prefix}: #{message}"]}
         end
       else
         {:ok, {key, value}}
@@ -256,6 +280,31 @@ defmodule Karakuri.Compiler do
   defp scope(spec, earlier) do
     %{input: spec["input"], earlier: earlier, all: MapSet.new(spec["steps"], & &1["name"])}
   end
+
+  # `nil` when the referenced value fits the param. The workflow's input is a
+  # string; a step's output field has the type its catalog entry declares.
+  defp ref_type_error(key, param_type, ref, scope) do
+    {source, source_type} =
+      case ref do
+        {:args, name} -> {~s|the input "#{name}"|, :string}
+        {:ref, step, field} -> {~s|step "#{step}" field "#{field}"|, ref_type(scope, step, field)}
+      end
+
+    if compatible?(param_type, source_type),
+      do: nil,
+      else:
+        ~s|param "#{key}" expects #{@types[param_type]}, but #{source} is #{@types[source_type]}|
+  end
+
+  defp ref_type(scope, step, field), do: scope.earlier[step].output[field][:type]
+
+  defp compatible?(same, same), do: true
+  defp compatible?(:any, _source), do: true
+  defp compatible?(_param, :any), do: true
+  defp compatible?(:number, :integer), do: true
+  # an unknown type is a catalog bug, reported by the literal check and toolbox_test
+  defp compatible?(param, source),
+    do: not (Map.has_key?(@types, param) and Map.has_key?(@types, source))
 
   defp ref?([kind | _]) when kind in ["args", "ref"], do: true
   defp ref?(_value), do: false

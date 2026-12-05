@@ -52,9 +52,25 @@ defmodule Karakuri.Toolbox do
         deterministic?: false,
         side_effects?: true,
         description:
-          "HTTP client. Sends one request and returns the response body as a string. A non-2xx status fails the step.",
+          "HTTP client. Sends one request and returns the response body as a string. A non-2xx status fails the step. Give either api and path (a configured API, with its credentials) or url (any other server, no credentials).",
         input: [
-          url: [type: :string, required: true, doc: "Full URL including query string."],
+          api: [
+            type: :string,
+            required: false,
+            doc:
+              "Name of a configured API, e.g. \"oma\". Its base URL and credentials come from config."
+          ],
+          path: [
+            type: :string,
+            required: false,
+            doc:
+              "Path under the API's base URL, starting with /, may include a query string, e.g. \"/optical_level_measurements/17\"."
+          ],
+          url: [
+            type: :string,
+            required: false,
+            doc: "Full URL of a server that is not a configured API."
+          ],
           method: [
             type: :string,
             required: false,
@@ -64,12 +80,6 @@ defmodule Karakuri.Toolbox do
             type: :any,
             required: false,
             doc: "Request body: a JSON string or a JSON object. Sent as application/json."
-          ],
-          auth: [
-            type: :string,
-            required: false,
-            doc:
-              "Name of configured credentials, e.g. \"oma\". Never put secrets in the workflow."
           ]
         ],
         output: %{
@@ -81,9 +91,9 @@ defmodule Karakuri.Toolbox do
           tool: "http@1",
           input: %{
             method: "POST",
-            url: "#{attenuation(:api_url)}/optical_level_measurements",
-            body: ["args", "request"],
-            auth: "oma"
+            api: "oma",
+            path: "/optical_level_measurements",
+            body: ["ref", "request_body", "text"]
           }
         }
       },
@@ -125,7 +135,7 @@ defmodule Karakuri.Toolbox do
         deterministic?: false,
         side_effects?: true,
         description:
-          "Waits for an inbound request to /callbacks/<key> on this server and returns its params. Pass #{attenuation(:callback_url)}/<key> as the callback URL to the service in an earlier step; a callback that arrives before this step starts is kept. Take the key from uuid@1, so every run waits for its own callback.",
+          "Waits for the callback on a key from callback_url@1 and returns its params. Give the service callback_url@1's url in an earlier step, then wait here on its key; a callback that arrives before this step starts is kept.",
         input: [
           key: [type: :string, required: true, doc: "Callback key, the last segment of the URL."],
           timeout: [
@@ -138,7 +148,7 @@ defmodule Karakuri.Toolbox do
         example: %{
           name: "measurement_done",
           tool: "callback@1",
-          input: %{key: ["ref", "callback_key", "uuid"], timeout: 60_000}
+          input: %{key: ["ref", "callback", "key"], timeout: 60_000}
         }
       },
       %{
@@ -168,10 +178,10 @@ defmodule Karakuri.Toolbox do
             ),
         output: %{text: [type: :string, doc: "The filled-in template."]},
         example: %{
-          name: "details_url",
+          name: "details_path",
           tool: "template@1",
           input: %{
-            template: "#{attenuation(:api_url)}/optical_level_measurements/{a}",
+            template: "/optical_level_measurements/{a}",
             a: ["ref", "measurement_id", "value"]
           }
         }
@@ -182,7 +192,7 @@ defmodule Karakuri.Toolbox do
         deterministic?: false,
         side_effects?: false,
         description:
-          "Makes a new random UUID on every run. Use it as a callback key, so each run waits for its own callback.",
+          "Makes a new random UUID on every run. For a callback, use callback_url@1 instead.",
         input: [],
         output: %{
           uuid: [
@@ -190,7 +200,54 @@ defmodule Karakuri.Toolbox do
             doc: "A random UUID, e.g. \"7c9e6679-7425-40de-944b-e07fc1f90ae7\"."
           ]
         },
-        example: %{name: "callback_key", tool: "uuid@1", input: %{}}
+        example: %{name: "request_id", tool: "uuid@1", input: %{}}
+      },
+      %{
+        key: "callback_url@1",
+        module: Karakuri.Executor.Tool.CallbackUrl,
+        deterministic?: false,
+        side_effects?: false,
+        description:
+          "Makes a new callback key on every run and the URL a service calls back on. Give the service the url, then wait with callback@1 on the key, so each run waits for its own callback.",
+        input: [],
+        output: %{
+          key: [type: :string, doc: "The callback key, for callback@1."],
+          url: [type: :string, doc: "The URL to give the service as its callback URL."]
+        },
+        example: %{name: "callback", tool: "callback_url@1", input: %{}}
+      },
+      %{
+        key: "date_window@1",
+        module: Karakuri.Executor.Tool.DateWindow,
+        deterministic?: false,
+        side_effects?: false,
+        description:
+          "Guard: checks that at is within from and to, both included. Fails the run when at is outside the window, so later steps don't run.",
+        input: [
+          from: [
+            type: :string,
+            required: true,
+            doc: "Start of the window, ISO 8601 with offset, e.g. \"2026-07-01T08:00:00.000Z\"."
+          ],
+          to: [type: :string, required: true, doc: "End of the window, ISO 8601 with offset."],
+          at: [
+            type: :string,
+            required: false,
+            doc: "The moment to check, ISO 8601 with offset. Default: now."
+          ]
+        ],
+        output: %{
+          ok: [type: :boolean, doc: "Always true: outside the window the step fails."],
+          at: [type: :string, doc: "The moment checked, ISO 8601."]
+        },
+        example: %{
+          name: "within_dates",
+          tool: "date_window@1",
+          input: %{
+            from: ["ref", "work_order", "requested_start_date"],
+            to: ["ref", "work_order", "requested_completion_date"]
+          }
+        }
       },
       %{
         key: "iplan_work_order@1",
@@ -198,7 +255,7 @@ defmodule Karakuri.Toolbox do
         deterministic?: false,
         side_effects?: false,
         description:
-          "Finds the CREATE_FANO work order of a device through the IPlan Work Order API (TMF697). Exactly one work order that isn't cancelled must exist for the hostname.",
+          "Finds the CREATE_FANO work order of a device through the IPlan Work Order API (TMF697). Exactly one inProgress work order must exist for the hostname.",
         input: [
           hostname: [
             type: :string,
@@ -209,7 +266,12 @@ defmodule Karakuri.Toolbox do
         output: %{
           work_order: [type: :map, doc: "The TMF697 work order. Read it with tmf_reader@1."],
           id: [type: :string, doc: "Id of the work order."],
-          state: [type: :string, doc: "State of the work order, e.g. \"inProgress\"."]
+          state: [type: :string, doc: "State of the work order, always \"inProgress\"."],
+          requested_start_date: [
+            type: :string,
+            doc: "Requested start, ISO 8601, e.g. \"2026-07-01T08:00:00.000Z\"."
+          ],
+          requested_completion_date: [type: :string, doc: "Requested completion, ISO 8601."]
         },
         example: %{
           name: "work_order",
@@ -306,7 +368,4 @@ defmodule Karakuri.Toolbox do
       entry -> {:ok, entry}
     end
   end
-
-  # Examples point at the configured API, so the model copies working URLs.
-  defp attenuation(key), do: Application.fetch_env!(:karakuri, :attenuation)[key]
 end

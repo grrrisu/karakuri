@@ -7,13 +7,16 @@ defmodule Karakuri.Executor.Tool.IplanWorkOrderTest do
   test "finds the work order of a hostname in the mock API" do
     Req.Test.stub(Http, KarakuriWeb.Endpoint)
 
-    assert {:ok, %{work_order: work_order, id: "WO-ipd-01", state: "inProgress"}} =
+    assert {:ok, %{work_order: work_order, id: "WO-ipd-01", state: "inProgress"} = output} =
              IplanWorkOrder.execute(%{hostname: "ipd-01"})
 
     assert %{"category" => "CREATE_FANO", "workOrderItem" => [_ | _]} = work_order
+    assert output.requested_start_date == work_order["requestedStartDate"]
+    assert output.requested_completion_date == work_order["requestedCompletionDate"]
+    assert {:ok, _start, 0} = DateTime.from_iso8601(output.requested_start_date)
   end
 
-  test "sends the filter IPlan uses, with credentials" do
+  test "sends the filter IPlan uses to the iplan api, with its credentials" do
     test_pid = self()
 
     Req.Test.stub(Http, fn conn ->
@@ -28,7 +31,7 @@ defmodule Karakuri.Executor.Tool.IplanWorkOrderTest do
 
     assert params == %{
              "filter" =>
-               ~s/exists($.workOrderItem[*].work.workCharacteristic ? (@.name == "Hostname" && @.value == "ipd-01")) && $.state != "cancelled"/,
+               ~s/exists($.workOrderItem[*].work.workCharacteristic ? (@.name == "Hostname" && @.value == "ipd-01")) && $.state == "inProgress"/,
              "category" => "CREATE_FANO"
            }
 
@@ -59,7 +62,10 @@ defmodule Karakuri.Executor.Tool.IplanWorkOrderTest do
     assert {:error, "invalid hostname" <> _} =
              IplanWorkOrder.execute(%{hostname: ~s/x") || (true/})
 
-    assert {:error, "invalid hostname" <> _} = IplanWorkOrder.execute(%{hostname: ""})
+    assert {:error, "hostname must not be empty"} = IplanWorkOrder.execute(%{hostname: ""})
     assert {:error, "hostname is required"} = IplanWorkOrder.execute(%{})
+
+    assert {:error, "hostname must be a string, got a list"} =
+             IplanWorkOrder.execute(%{hostname: ["ipd-01"]})
   end
 end

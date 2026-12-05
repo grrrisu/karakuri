@@ -85,4 +85,62 @@ defmodule Karakuri.Designer.ReportTest do
              reason: "session is completed"
            }
   end
+
+  describe "large values" do
+    defp passed(output, field_value) do
+      execution = %Execution{
+        status: :completed,
+        output: output,
+        steps: [
+          step("work_order", status: :completed, output: %{work_order: field_value, id: "WO-1"})
+        ]
+      }
+
+      Report.check({:ok, %Workflow{}, execution}, 1)
+    end
+
+    test "a big map becomes a summary with its size and keys" do
+      big = Karakuri.Api.WorkOrder.work_order("ipd-01")
+      bytes = byte_size(Jason.encode!(big))
+      assert bytes > 1_500
+
+      report = passed(big, big)
+      [%{output: %{work_order: summary, id: "WO-1"}}] = report.steps
+
+      assert summary ==
+               "<object, #{bytes} bytes, keys: " <>
+                 Enum.join(Enum.sort(Map.keys(big)), ", ") <> "; read values with a tool>"
+
+      assert report.output == summary
+    end
+
+    test "a big list becomes a summary with its length and size" do
+      big = for n <- 1..200, do: %{"n" => n}
+      bytes = byte_size(Jason.encode!(big))
+
+      assert [%{output: %{work_order: summary}}] = passed("x", big).steps
+      assert summary == "<array of 200 items, #{bytes} bytes>"
+    end
+
+    test "small maps and lists stay as they are, nested values included" do
+      small = %{"id" => "WO-1", "items" => [%{"port" => "1.1.1"}], "dates" => %{"from" => "a"}}
+
+      report = passed(small, small)
+      assert report.output == small
+      assert [%{output: %{work_order: ^small}}] = report.steps
+    end
+
+    test "only the report shortens; the execution keeps the full value" do
+      big = Karakuri.Api.WorkOrder.work_order("ipd-01")
+
+      execution = %Execution{
+        status: :completed,
+        output: big,
+        steps: [step("work_order", status: :completed, output: %{work_order: big})]
+      }
+
+      Report.check({:ok, %Workflow{}, execution}, 1)
+      assert [%{output: %{work_order: ^big}}] = execution.steps
+    end
+  end
 end

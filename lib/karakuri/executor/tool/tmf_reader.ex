@@ -12,17 +12,19 @@ defmodule Karakuri.Executor.Tool.TmfReader do
   """
   @behaviour Karakuri.Executor.Tool
 
+  alias Karakuri.Executor.Tool.Params
+
   @properties ["port"]
 
   @impl true
-  def execute(%{work_order: work_order, property: property}) when is_binary(property) do
-    with {:ok, work_order} <- decode(work_order) do
+  def execute(input) do
+    with {:ok, property} <- Params.string(input, :property),
+         {:ok, work_order} <- decode(Map.get(input, :work_order)) do
       read(work_order, property)
     end
   end
 
-  def execute(_input), do: {:error, "work_order and property are required"}
-
+  defp decode(nil), do: {:error, "work_order is required"}
   defp decode(work_order) when is_map(work_order), do: {:ok, work_order}
 
   defp decode(json) when is_binary(json) do
@@ -32,7 +34,8 @@ defmodule Karakuri.Executor.Tool.TmfReader do
     end
   end
 
-  defp decode(_work_order), do: {:error, "work_order must be a JSON object"}
+  defp decode(work_order),
+    do: {:error, "work_order must be an object, got #{Params.kind(work_order)}"}
 
   defp read(work_order, "port") do
     case work_order |> items() |> Enum.find_value(&characteristic(&1, "Port")) do

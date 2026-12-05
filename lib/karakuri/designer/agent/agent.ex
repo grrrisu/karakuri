@@ -54,7 +54,8 @@ defmodule Karakuri.Designer.Agent do
   ("find_total", not "step_1").
   - Fewest steps that do the job. Every step's output is used by a later step or
   is the workflow's output.
-  - Exactly one input.
+  - The workflow has exactly one input. If the sample is JSON, it arrives as one
+  string; read its fields with json@1.
   - A literal list must never start with "args" or "ref": it would be read as a ref.
   - Steps that call external systems run for real when you check. Don't check
   more often than needed.
@@ -72,7 +73,7 @@ defmodule Karakuri.Designer.Agent do
       [
         String.trim_trailing(@instructions),
         "Step tools (used inside a workflow)\n\n" <> Prompt.tools(),
-        "APIs (call them with http@1)\n\n" <> Prompt.apis()
+        "APIs\n\n" <> Prompt.apis()
       ],
       "\n\n"
     )
@@ -88,9 +89,12 @@ defmodule Karakuri.Designer.Agent do
     # A check that waits for a callback takes seconds; the default is 15 s.
     tool_timeout_ms: 90_000,
     request_transformer: Karakuri.Designer.Agent.RequestTransformer,
-    # Haiku/Sonnet 5.5 think by default (adaptive); this turns it off. Undecided:
-    # thinking may become the UI's narrative.
-    # llm_opts: [provider_options: [thinking: %{type: "disabled"}]],
+    # anthropic_prompt_cache: caches the system prompt and the tools between turns
+    # (req_llm's Anthropic provider). DropPreviousResponseId keeps it.
+    # Haiku/Sonnet 5.5 think by default (adaptive); adding
+    # `thinking: %{type: "disabled"}` turns it off. Undecided: thinking may become
+    # the UI's narrative. Module attributes aren't allowed here.
+    llm_opts: [provider_options: [anthropic_prompt_cache: true]],
     # Replaced on every request by RequestTransformer with system_prompt/0. jido_ai
     # only takes a compile-time value here, and `false` would mean its default prompt.
     system_prompt: "Karakuri workflow designer."

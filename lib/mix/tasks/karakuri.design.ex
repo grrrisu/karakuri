@@ -12,9 +12,9 @@ defmodule Mix.Tasks.Karakuri.Design do
     * `--mock` - use the scripted `MockAgent` instead of the real agent.
       Without it, the real agent is used, whatever `MOCK_AGENT` says.
     * `--dump path` - write the whole session to `path` (`inspect/2`, no limits)
-    * `--generic-only` - hide the domain tools (`attenuation_composite@1`,
-      `iplan_work_order@1`, `tmf_reader@1`) from the agent too, so it has only
-      the generic tools
+    * `--generic-only` - hide `attenuation_composite@1` from the agent too, so it
+      wires the measurement from generic tools. The IPlan tools stay: they are
+      the only documented way to the IPlan API.
 
   The task serves the endpoint itself (without asset watchers): dry runs that
   call the mock OMA API need its callbacks to reach this VM. Stop
@@ -35,7 +35,7 @@ defmodule Mix.Tasks.Karakuri.Design do
     dump: :string,
     generic_only: :boolean
   ]
-  @domain_tools ["attenuation_composite@1", "iplan_work_order@1", "tmf_reader@1"]
+  @generic_only_hidden ["attenuation_composite@1"]
   # a check that waits for a callback takes seconds
   @timeout 300_000
 
@@ -58,7 +58,7 @@ defmodule Mix.Tasks.Karakuri.Design do
     Application.put_env(:karakuri, :designer_agent_module, agent_module)
 
     if opts[:generic_only],
-      do: Application.put_env(:karakuri, :designer_hidden_tools, @domain_tools)
+      do: Application.put_env(:karakuri, :designer_hidden_tools, @generic_only_hidden)
 
     serve_endpoint()
     Mix.Task.run("app.start")
@@ -205,11 +205,22 @@ defmodule Mix.Tasks.Karakuri.Design do
   defp usage(messages) do
     case Enum.find(messages, &(&1.kind == :request_completed)) do
       %{data: %{usage: %{} = usage}} ->
-        "#{usage[:input_tokens]} input / #{usage[:output_tokens]} output tokens"
+        "#{usage[:input_tokens]} input / #{usage[:output_tokens]} output tokens" <>
+          cache(usage)
 
       _ ->
         "no usage reported"
     end
+  end
+
+  # Prompt cache counts, under the names req_llm or the raw Anthropic usage use.
+  defp cache(usage) do
+    read = usage[:cache_read_tokens] || usage[:cache_read_input_tokens]
+    write = usage[:cache_creation_tokens] || usage[:cache_creation_input_tokens]
+
+    if read || write,
+      do: ", cache: #{read || 0} read / #{write || 0} written",
+      else: ", no cache counts reported"
   end
 
   # Event kinds in order; consecutive repeats are counted.

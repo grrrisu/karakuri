@@ -1,9 +1,18 @@
 # Karakuri — TODO
 
-Last reviewed against `design-fano-like` @ `473835c` (plus the OMA designer changes) on 2026-12-04. Concept lives in [KARAKURI.md](KARAKURI.md). Done and fixed items are removed; git history and the `.project` outcomes have them.
+Last reviewed against `design-fano-like` @ `e02919d` (plus the multi-API platform changes) on 2026-12-05. Concept lives in [KARAKURI.md](KARAKURI.md). Done and fixed items are removed; git history and the `.project` outcomes have them.
 
 ## Decided
 
+- **2026-12-05 — APIs are named in config** (`config :karakuri, :apis`, `:callbacks`); `http@1` takes `api` + `path`, the domain tools call their API by name, and the compiler refuses a literal url to a configured host. Definitions and API references never carry a host or a secret (KARAKURI.md › Workflow definition).
+- **2026-12-05 — Callbacks use `callback_url@1`** (key + URL); `uuid@1` stays for other ids.
+- **2026-12-05 — Only `inProgress` work orders are of interest.** `iplan_work_order@1` filters on `$.state == "inProgress"` and returns the requested dates.
+- **2026-12-05 — A condition is a guard tool** that fails the step when it doesn't hold. `date_window@1` passes when now is between `requestedStartDate` and `requestedCompletionDate`, both limits included.
+- **2026-12-05 — The work order update is a PATCH to `state: "completed"`** (next step).
+- **2026-12-05 — Check reports are compact:** output fields over 1500 bytes of JSON reach the agent as a summary; the execution keeps the full values.
+- **2026-12-05 — A dry run compiles against the agent's catalog** (`Prompt.catalog/0`); hand-built workflows against the full one.
+- **2026-12-05 — Prompt caching is on** for the agent (`anthropic_prompt_cache: true`).
+- **2026-12-05 — `--generic-only` hides only `attenuation_composite@1`.** The IPlan tools are the only documented way to the IPlan API.
 - **2026-12-04 — The second demo is the optical level measurement** against the mock OMA Attenuation API (KARAKURI.md › Demo).
 - **2026-12-04 — Dry runs are real.** A check calls the (mock) API for real; nothing is stubbed. Tools declare `deterministic?` and `side_effects?`; the prompt and the review page show them, nothing else acts on them yet.
 - **2026-12-04 — A literal list starting with `"args"`/`"ref"` is always a ref**, for every param type. The prompt forbids such literals instead of the compiler rejecting tools.
@@ -32,8 +41,11 @@ Last reviewed against `design-fano-like` @ `473835c` (plus the OMA designer chan
 
 ## Next — in order
 
-1. **Base URLs out of saved workflows** (O1).
-2. **Ref types in the compiler** (O2).
+1. **Step 8: Netcracker, the PATCH and demo 3.** Facts from the user (2026-12-05):
+   - **WLA mock (ZTD predeployment):** WLA is its own API (`api: "wla"` in `:apis`, base URL from `WLA_BASE_URL` in the real system). Sync call, no callback:
+     `POST /cip-routes/provisioning/ztd/<hostname>/start` with JSON body `{"sourceSystem": "access-pfm", "resourceItems": [{"resourceSerialNumber": "<esn>"}]}` and `Content-Type: application/json`. For the PoC the ESN can be any value.
+   - **IPlan `PATCH /workOrder/{id}`** with `{"state": "completed"}`; only `inProgress` work orders matter.
+   - **Demo 3:** hostname → IPlan work order → `date_window@1` → WLA ZTD start → measure the work order's port → PATCH completed.
 
 ## Bugs
 
@@ -57,13 +69,17 @@ Last reviewed against `design-fano-like` @ `473835c` (plus the OMA designer chan
 
 From the two real-model runs of demo 2 on 2026-12-04 (`.project/2026-12-04-oma-designer-outcome.md`).
 
-- **O1. Saved workflows carry the API's base URL as a literal.** The API reference in the prompt gives `{api_url}` filled from config, and the model copies it into `http@1` and `template@1` literals (`http://localhost:4001/api/…` in the runs). The workflow then only works in the environment it was designed in. Proposal: name base URLs in config like credentials — `http@1` takes `api: "oma"` and a path — or a tool that returns a configured URL by name.
-- **O2. The compiler doesn't check ref types.** `"port": ["ref", "fields", "values"]` (a list) into a string param compiles, then fails at run time with the tool's own message. Both sides are declared in the catalog; reject when neither is `:any` and they differ.
-- **O3. Tool input errors are vague.** The attenuation tools answer "device and port are required" when `port` is a list. Say which param is wrong and what arrived.
-- **O4. A JSON sample is read as several args.** In both runs the first check was spent on `["args", "device"]` / `["args", "port"]`. Not fixed (no prompt tuning in this step); a line saying "the sample is one string; unpack JSON with json@1" would likely save that check.
-- **O5. The output was the whole `results`, not rx + status.** Both runs returned the full result objects instead of the rx levels with their status. A superset, so the reviewer has to notice. Possibly a prompt rule: "output exactly what the requirement asks for".
-- **O6. The compiler's "unknown tool" message lists every tool,** hidden ones included (`attenuation_elixir@1`), so the agent can learn about tools it shouldn't use. The compiler is executor-side and doesn't know about the designer's view; the designer could filter the message, or pass its catalog to `compile/2`.
+- **O5. The output was the whole `results`, not rx + status.** Both runs returned the full result objects instead of the rx levels with their status. A superset, so the reviewer has to notice. Possibly a prompt rule: "output exactly what the requirement asks for". Seen again on 2026-12-05 (M2).
 - **O7. `side_effects?` is shown, not enforced.** Against a real API a check would really act. See Later.
+
+### Multi-API
+
+From the three real-model runs of the IPlan requirement on 2026-12-05 (`.project/2026-12-05-multi-api-platform-outcome.md`).
+
+- **M1. A guard that fails on the sample ends the session as failed.** With `ipd-late-olt-fh-01` the agent's first check halted at `date_window@1`, exactly as it should. Submit needs a passing check, and the requirement isn't impossible, so the agent explained it in text and ended; the session is `failed` ("agent ended without submitting"). Options: let a dry run that halts at a guard (a catalog flag `guard?: true`) count as passing for the gate, shown as such on review; or ask for a second sample that passes the guard. Decide before demo 3, whose samples will hit guards.
+- **M2. The generic-only run returned the raw details body** (`["ref", "results", "body"]`, a JSON string) instead of the parsed results or rx + status. Same family as O5.
+- **M3. The url guard covers `http@1` literals only.** A `template@1` literal that builds a full URL to a configured host, then fed into `url` as a ref, passes. Not seen in the runs: the prompt no longer shows hosts.
+- **M4. API references name APIs as written.** `priv/designer/apis/*.md` say `api: "oma"`; renaming a key in `:apis` needs the reference edited too. `prompt_test.exs` checks every configured name appears.
 
 ### Executor
 
@@ -87,5 +103,4 @@ From the two real-model runs of demo 2 on 2026-12-04 (`.project/2026-12-04-oma-d
 - Side-effecting tools against real APIs: the dry run fires them on sample data. `side_effects?` is declared (2026-12-04); a stub or a refusal per environment is still missing.
 - Approved extracted values recorded as the fixture's expected output → regression test.
 - Compile-time boundary check that the executor doesn't reference `Phoenix.*` / `KarakuriWeb` / designer (decision 6).
-- Anthropic prompt caching for the system prompt and catalog (~4k input tokens per turn, resent every turn).
 - Versioning, Oban, Reactor.

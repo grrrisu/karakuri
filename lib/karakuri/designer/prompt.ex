@@ -1,8 +1,7 @@
 defmodule Karakuri.Designer.Prompt do
   @moduledoc """
   The parts of the designer's system prompt that are generated: the step tools
-  from `catalog/0`, and the reference of the APIs the
-  generic tools can call, filled from config.
+  from `catalog/0`, and the reference of the APIs the tools call.
 
   Built at runtime, on every request (see `Karakuri.Designer.Agent.RequestTransformer`),
   so config changes and hidden tools apply without recompiling.
@@ -73,17 +72,17 @@ defmodule Karakuri.Designer.Prompt do
     do: text |> String.split("\n") |> Enum.map_join("\n", &(prefix <> &1))
 
   @doc """
-  The reference of the APIs reachable with http@1 and callback@1, with URLs and
-  the credentials' name from config. Never the credentials themselves.
+  The reference of the APIs, one file per API in `priv/designer/apis/`, in
+  name order. They name APIs by their config name (`api: "oma"`) and give
+  paths, never hosts or credentials.
   """
   def apis do
-    config = Application.fetch_env!(:karakuri, :attenuation)
+    dir = Application.app_dir(:karakuri, @apis_dir)
 
-    :karakuri
-    |> Application.app_dir(Path.join(@apis_dir, "oma_attenuation.md"))
-    |> File.read!()
-    |> String.replace("{api_url}", config[:api_url])
-    |> String.replace("{callback_url}", config[:callback_url])
-    |> String.replace("{auth}", config[:auth])
+    dir
+    |> File.ls!()
+    |> Enum.filter(&String.ends_with?(&1, ".md"))
+    |> Enum.sort()
+    |> Enum.map_join("\n\n", &(dir |> Path.join(&1) |> File.read!() |> String.trim_trailing()))
   end
 end

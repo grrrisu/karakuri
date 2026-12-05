@@ -23,7 +23,7 @@ defmodule Karakuri.Executor.OmaAttenuationWorkflowTest do
     assert length(execution.steps) == length(workflow.steps)
 
     steps = Map.new(execution.steps, &{&1.name, &1.output})
-    key = steps["callback_key"].uuid
+    key = steps["callback"].key
 
     assert Jason.decode!(steps["request_body"].text) == %{
              "optical_level_measurement" => %{
@@ -35,8 +35,7 @@ defmodule Karakuri.Executor.OmaAttenuationWorkflowTest do
 
     id = steps["measurement_id"].value
 
-    assert steps["details_url"].text ==
-             "http://localhost:4000/api/optical_level_measurements/#{id}"
+    assert steps["details_path"].text == "/optical_level_measurements/#{id}"
 
     assert [[_rx_a, _rx_b], [status_a, status_b]] = execution.output
     assert is_binary(status_a) and is_binary(status_b)
@@ -65,5 +64,5 @@ defmodule Karakuri.Executor.OmaAttenuationWorkflowTest do
   end
 
   defp callback_key(execution),
-    do: Enum.find(execution.steps, &(&1.name == "callback_key")).output.uuid
+    do: Enum.find(execution.steps, &(&1.name == "callback")).output.key
 end

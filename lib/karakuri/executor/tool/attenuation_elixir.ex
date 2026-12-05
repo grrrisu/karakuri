@@ -3,36 +3,41 @@ defmodule Karakuri.Executor.Tool.AttenuationElixir do
   Optical level measurement of one port through the OMA Attenuation API,
   written as Elixir that calls the `http@1`, `json@1` and `callback@1` tools.
   Same input and output as `Tool.AttenuationComposite`, so the two can be
-  compared side by side.
+  compared side by side. Calls the API configured as `"oma"`.
   """
   @behaviour Karakuri.Executor.Tool
 
+  alias Karakuri.Executor.Apis
   alias Karakuri.Executor.Tool
+  alias Karakuri.Executor.Tool.Params
+
+  @api "oma"
+  @path "/optical_level_measurements"
 
   @impl true
-  def execute(%{device: device, port: port})
-      when is_binary(device) and device != "" and is_binary(port) and port != "" do
-    config = Application.fetch_env!(:karakuri, :attenuation)
-    measurements_url = "#{config[:api_url]}/optical_level_measurements"
+  def execute(input) do
+    with {:ok, device} <- Params.string(input, :device),
+         {:ok, port} <- Params.string(input, :port) do
+      measure(device, port)
+    end
+  end
+
+  defp measure(device, port) do
+    timeout = Application.fetch_env!(:karakuri, :attenuation)[:timeout]
     callback_key = "attenuation-#{System.unique_integer([:positive])}"
 
     request = %{
       optical_level_measurement: %{
         access_device: device,
         access_interface: port,
-        callback_url: "#{config[:callback_url]}/#{callback_key}"
+        callback_url: Apis.callback_url(callback_key)
       }
     }
 
     with {:ok, %{body: started}} <-
            step(
              "start",
-             Tool.Http.execute(%{
-               method: "POST",
-               url: measurements_url,
-               body: request,
-               auth: config[:auth]
-             })
+             Tool.Http.execute(%{method: "POST", api: @api, path: @path, body: request})
            ),
          {:ok, %{value: id}} <-
            step(
@@ -40,12 +45,9 @@ defmodule Karakuri.Executor.Tool.AttenuationElixir do
              Tool.Json.execute(%{json: started, paths: "optical_level_measurement_id"})
            ),
          {:ok, _callback} <-
-           step("done", Tool.Callback.execute(%{key: callback_key, timeout: config[:timeout]})),
+           step("done", Tool.Callback.execute(%{key: callback_key, timeout: timeout})),
          {:ok, %{body: details}} <-
-           step(
-             "details",
-             Tool.Http.execute(%{url: "#{measurements_url}/#{id}", auth: config[:auth]})
-           ),
+           step("details", Tool.Http.execute(%{api: @api, path: "#{@path}/#{id}"})),
          {:ok, %{value: results}} <-
            step(
              "results",
@@ -63,8 +65,6 @@ defmodule Karakuri.Executor.Tool.AttenuationElixir do
        }}
     end
   end
-
-  def execute(_input), do: {:error, "device and port are required"}
 
   defp step(_name, {:ok, output}), do: {:ok, output}
   defp step(name, {:error, reason}), do: {:error, "#{name}: #{reason}"}
