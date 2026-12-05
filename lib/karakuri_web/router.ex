@@ -43,6 +43,14 @@ defmodule KarakuriWeb.Router do
       only: [:create, :show]
 
     get "/tmf-api/workOrderManagement/v5/workOrder", WorkOrderController, :index
+    patch "/tmf-api/workOrderManagement/v5/workOrder/:id", WorkOrderController, :update
+  end
+
+  # Mock of WLA, which has its own base URL
+  scope "/wla", KarakuriWeb.Api do
+    pipe_through [:api, :api_auth]
+
+    post "/cip-routes/provisioning/ztd/:hostname/start", WlaController, :start
   end
 
   # Enable LiveDashboard and Swoosh mailbox preview in development

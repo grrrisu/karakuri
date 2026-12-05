@@ -75,10 +75,16 @@ defmodule KarakuriWeb.DesignerLive.New do
           rows="10"
           class="w-full textarea font-mono text-sm"
         />
-        <p class="-mt-1 mb-4 text-sm text-base-content/60">
-          Text, or JSON such as {~s({"device": "ipd-504", "port": "2"})}. The agent designs
-          the workflow for input like this and tests it on it.
-        </p>
+        <div id="sample-hint" class="-mt-1 mb-4 space-y-1 text-sm text-base-content/60">
+          <p>
+            Text, or JSON such as {~s({"device": "ipd-504", "port": "2"})}. The agent designs
+            the workflow for input like this and tests it on it.
+          </p>
+          <p>
+            The sample must pass the workflow's checks, e.g. a hostname whose work order is
+            due now: a workflow is only saved after a test run that reached its last step.
+          </p>
+        </div>
         <.button id="start-design" variant="primary" phx-disable-with="Starting…">
           <.icon name="hero-sparkles" class="size-4" /> Design it
         </.button>

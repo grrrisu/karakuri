@@ -9,6 +9,10 @@ defmodule Karakuri.Designer.Agent.MockAgent do
     first event, then goes on with one of the scenarios below
   - contains "impossible": calls `report_impossible`
   - contains "give up": one failing check, then ends without submitting
+  - contains "ZTD": checks and submits demo 3 (IPlan work order → date check →
+    WLA ZTD start → measurement → work order completed); the dry runs call the
+    mock APIs for real. A sample whose work order isn't due fails the check, and
+    the submit is refused.
   - contains "optical": checks and submits an optical level measurement
     (`json@1` → `attenuation_composite@1`); the dry runs call the OMA API for real
   - otherwise: an invalid check, a passing check, then `submit_workflow`
@@ -59,6 +63,48 @@ defmodule Karakuri.Designer.Agent.MockAgent do
                   ],
                   output: ["ref", "measure", "status_messages"]
                 })
+
+  # Demo 3; the sample is a hostname like ipd-mus999-olt-fh-01.
+  @ztd_spec Jason.encode!(%{
+              name: "ztd_predeployment",
+              input: "hostname",
+              steps: [
+                %{
+                  name: "work_order",
+                  tool: "iplan_work_order@1",
+                  input: %{hostname: ["args", "hostname"]}
+                },
+                %{
+                  name: "within_dates",
+                  tool: "date_window@1",
+                  input: %{
+                    from: ["ref", "work_order", "requested_start_date"],
+                    to: ["ref", "work_order", "requested_completion_date"]
+                  }
+                },
+                %{
+                  name: "ztd",
+                  tool: "wla_ztd_start@1",
+                  input: %{hostname: ["args", "hostname"], esn: "ESN-POC-0001"}
+                },
+                %{
+                  name: "port",
+                  tool: "tmf_reader@1",
+                  input: %{work_order: ["ref", "work_order", "work_order"], property: "port"}
+                },
+                %{
+                  name: "measure",
+                  tool: "attenuation_composite@1",
+                  input: %{device: ["args", "hostname"], port: ["ref", "port", "value"]}
+                },
+                %{
+                  name: "complete",
+                  tool: "iplan_complete_work_order@1",
+                  input: %{id: ["ref", "work_order", "id"]}
+                }
+              ],
+              output: ["ref", "measure", "results"]
+            })
 
   # The events are a lazy stream, like the real agent's: each tool call runs
   # while the task consumes the stream, between its :tool_started and
@@ -188,6 +234,12 @@ defmodule Karakuri.Designer.Agent.MockAgent do
 
       requirement =~ "give up" ->
         [{CheckWorkflow, %{spec: @invalid_spec}}]
+
+      requirement =~ "ZTD" ->
+        [
+          {CheckWorkflow, %{spec: @ztd_spec}},
+          {SubmitWorkflow, %{spec: @ztd_spec}}
+        ]
 
       requirement =~ "optical" ->
         [

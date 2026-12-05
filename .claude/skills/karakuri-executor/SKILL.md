@@ -17,8 +17,8 @@ Independence from the designer is not the same as "no external calls." A tool ma
 | `Karakuri.Executor.Workflow` | Definition structs — `%Workflow{}`, `%Workflow.Step{}` — plus the seeded `example_extract_number/0`. |
 | `Karakuri.Executor.Execution` | Run record — `%Execution{}`, `%Execution.Step{}`. |
 | `Karakuri.Executor.Tool` | Behaviour every tool implements. |
-| `Karakuri.Executor.Tool.*` | The tools: `Regex`, `Http`, `Json`, `Template`, `Callback`, `CallbackUrl`, `Uuid`, the guard `DateWindow`, and the domain tools `AttenuationComposite` / `AttenuationElixir`, `IplanWorkOrder`, `TmfReader` (`Composite` runs a definition as a tool body; `Params` checks inputs with messages like `port must be a string, got a list`). |
-| `Karakuri.Executor.Apis` | The named APIs (`config :karakuri, :apis`: base URL + auth) and the callbacks' base URL. `http@1` with `api` + `path`, the domain tools and the compiler's url guard read config only through it. |
+| `Karakuri.Executor.Tool.*` | The tools: `Regex`, `Http`, `Json`, `Template`, `Callback`, `CallbackUrl`, `Uuid`, the guard `DateWindow`, and the domain tools `AttenuationComposite` / `AttenuationElixir`, `IplanWorkOrder`, `IplanCompleteWorkOrder`, `TmfReader`, `WlaZtdStart` (`Composite` runs a definition as a tool body; `Params` checks inputs with messages like `port must be a string, got a list`, and `Params.hostname/2` the hostnames that go into paths and filters). |
+| `Karakuri.Executor.Apis` | The named APIs (`config :karakuri, :apis`: base URL + auth; `"oma"`, `"iplan"`, `"wla"`) and the callbacks' base URL. `http@1` with `api` + `path`, the domain tools and the compiler's url guard read config only through it. |
 | `Karakuri.Executor.Callbacks` | Inbox for inbound `/callbacks/<key>` requests; `callback@1` waits on it. Monitors waiters and drops dead ones. |
 | `Karakuri.Toolbox` | The catalog: tool key, module, description, params, output fields, example, `deterministic?`, `side_effects?`, optional `designer?: false`. `entry_for_module/1` maps a compiled step back to its entry. |
 | `Karakuri.Compiler` | Spec JSON (string or decoded map) → `%Workflow{}`. Executor side: anything that loads a spec uses it, not only the designer. Validates in phases (shape, tools, params, refs, output) and returns `{:error, [String.t()]}` with every error of the failing phase, written for the model. |
@@ -74,7 +74,7 @@ Failures are tagged tuples on `%Execution.Step{error: ...}`:
 
 ## Adding a tool
 
-Implement `Karakuri.Executor.Tool` and add an entry to `Karakuri.Toolbox.catalog/0` — the catalog is where a tool is described, and the compiler validates specs against it. The designer's prompt is generated from it at runtime (`Karakuri.Designer.Prompt`), so the entry is all the model sees: write the description and docs for it. `toolbox_test.exs` checks every entry has a loadable module, both flags, and only types the compiler supports (`string`, `integer`, `number`, `boolean`, `map`, `list`, `any`). A tool that calls an API also needs its reference in `priv/designer/apis/`.
+Implement `Karakuri.Executor.Tool` and add an entry to `Karakuri.Toolbox.catalog/0` — the catalog is where a tool is described, and the compiler validates specs against it. The designer's prompt is generated from it at runtime (`Karakuri.Designer.Prompt`), so the entry is all the model sees: write the description and docs for it. `toolbox_test.exs` checks every entry has a loadable module, both flags, and only types the compiler supports (`string`, `integer`, `number`, `boolean`, `map`, `list`, `any`). A tool that calls an API also needs its reference in `priv/designer/apis/` (`oma_attenuation.md`, `iplan.md`, `wla.md`). The mocks it calls live in `Karakuri.Api.*` with controllers in `KarakuriWeb.Api.*`; they are stateless, and failure cases come from the input (hostnames with `-early-`, `-late-`, `-done-`, `-ztdfail-`).
 
 ```elixir
 defmodule Karakuri.Executor.Tool.Example do

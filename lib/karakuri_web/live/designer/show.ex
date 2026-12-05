@@ -126,7 +126,11 @@ defmodule KarakuriWeb.DesignerLive.Show do
   end
 
   def render(assigns) do
-    assigns = assign(assigns, budget: Session.check_budget())
+    assigns =
+      assign(assigns,
+        budget: Session.check_budget(),
+        failed_check: last_failed_check(assigns.session)
+      )
 
     ~H"""
     <Layouts.app flash={@flash}>
@@ -192,6 +196,7 @@ defmodule KarakuriWeb.DesignerLive.Show do
               <p class="font-semibold">The agent didn't finish a workflow.</p>
               <p>{@session.reason}</p>
             </section>
+            <.failed_check :if={@failed_check} result={@failed_check} />
           <% :running -> %>
         <% end %>
 
@@ -206,6 +211,40 @@ defmodule KarakuriWeb.DesignerLive.Show do
         </.link>
       </div>
     </Layouts.app>
+    """
+  end
+
+  # The last attempt, if it is a dry run that stopped at a step: on a failed
+  # session, that step is usually why.
+  defp last_failed_check(%Session{
+         status: :failed,
+         attempts: [%{result: %{status: "failed"} = result} | _]
+       }),
+       do: result
+
+  defp last_failed_check(_session), do: nil
+
+  attr :result, :map, required: true, doc: "a failed check's Report map"
+
+  defp failed_check(assigns) do
+    ~H"""
+    <section
+      id="failed-check"
+      class="rounded-box border border-error/40 bg-base-100 p-4 space-y-2 shadow-sm"
+    >
+      <p class="flex items-center gap-2 font-semibold">
+        <.icon name="hero-no-symbol" class="size-5 text-error" /> The last check stopped at step
+        <span id="failed-check-step" class="font-mono">{@result.failed_step}</span>
+      </p>
+      <p id="failed-check-error" class="font-mono text-sm text-error break-words">
+        {@result.error}
+      </p>
+      <p class="text-sm text-base-content/70">
+        A workflow is only saved after a test run that reached its last step, because the
+        steps after a failed one were never tried. If this step is a check, such as a date
+        window, try again with a sample that passes it.
+      </p>
+    </section>
     """
   end
 

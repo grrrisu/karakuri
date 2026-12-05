@@ -479,7 +479,7 @@ defmodule Karakuri.CompilerTest do
 
       assert {:error,
               [
-                ~s|step "fetch": use api: "iplan" or "oma" and path instead of a url to a configured API|
+                ~s|step "fetch": use api: "iplan" or "oma" or "wla" and path instead of a url to a configured API|
               ]} ==
                Compiler.compile(http_spec(%{"url" => "#{base_url}/optical_level_measurements"}))
     end

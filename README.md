@@ -49,9 +49,13 @@ mix karakuri.design "Extract the number from the text." --sample "The answer is 
 # demo 2: the dry runs call the mock OMA API on this server for real
 mix karakuri.design "Measure the optical levels of the given port and return the rx levels with their status." \
   --sample '{"device": "ipd-504", "port": "2"}'
+
+# demo 3: IPlan, WLA and OMA mocks; a hostname with -late- fails the date check
+mix karakuri.design "The field service enters a hostname. Get the corresponding IPlan work order and check that now is within its requested start and completion date. Start the ZTD predeployment with WLA. Measure the device on the port of the work order. Then set the work order to completed." \
+  --sample ipd-mus999-olt-fh-01
 ```
 
-The task serves the endpoint on port 4000 itself, so the mock API and its callbacks reach the same VM as the dry run. Stop `mix phx.server` first. Options: `--mock` (scripted agent, no API key needed), `--generic-only` (hide `attenuation_composite@1`, so the measurement is wired from generic tools; the IPlan tools stay), `--dump path` (write the whole session to a file), `--sample-file path`.
+The task serves the endpoint itself (port 4000, or `PORT`), so the mock APIs and the callbacks reach the same VM as the dry run. Stop `mix phx.server` first. Options: `--mock` (scripted agent, no API key needed), `--generic-only` (hide `attenuation_composite@1`, so the measurement is wired from generic tools; the IPlan and WLA tools stay), `--dump path` (write the whole session to a file), `--sample-file path`.
 
 Ready to run in production? Please [check our deployment guides](https://phoenix.hexdocs.pm/deployment.html).
 

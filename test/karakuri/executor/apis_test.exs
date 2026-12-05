@@ -7,11 +7,11 @@ defmodule Karakuri.Executor.ApisTest do
 
   test "fetch/1 finds an api by name and lists the configured ones otherwise" do
     assert {:ok, %{base_url: "http" <> _, auth: {:basic, _}}} = Apis.fetch("oma")
-    assert {:error, ~s|unknown api "nope" (configured: iplan, oma)|} = Apis.fetch("nope")
+    assert {:error, ~s|unknown api "nope" (configured: iplan, oma, wla)|} = Apis.fetch("nope")
   end
 
   test "owner/1 compares host and port" do
-    assert {:apis, ["iplan", "oma"]} = Apis.owner("http://LOCALHOST:4000/anything")
+    assert {:apis, ["iplan", "oma", "wla"]} = Apis.owner("http://LOCALHOST:4000/anything")
     assert nil == Apis.owner("http://localhost:4001/api")
     assert nil == Apis.owner("not a url")
   end

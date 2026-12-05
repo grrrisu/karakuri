@@ -72,4 +72,45 @@ defmodule Karakuri.Api.WorkOrderTest do
     assert {:error, "unsupported filter" <> _} =
              WorkOrder.list(%{"filter" => filter("zhh-ag-01") <> ~s/ || $.state == "held"/})
   end
+
+  describe "-done- hostnames" do
+    test "have a completed work order, so none is inProgress" do
+      assert %{"state" => "completed"} = WorkOrder.work_order("ipd-done-01", @now)
+
+      params = %{"filter" => filter("ipd-done-01") <> ~s/ && $.state == "inProgress"/}
+      assert {:ok, []} = WorkOrder.list(params)
+    end
+  end
+
+  describe "complete/3" do
+    test "answers with the completed work order and stores nothing" do
+      assert {:ok, work_order} =
+               WorkOrder.complete("WO-zhh-ag-01", %{"state" => "completed"}, @now)
+
+      assert %{work_order | "state" => "inProgress"} == WorkOrder.work_order("zhh-ag-01", @now)
+      assert work_order["state"] == "completed"
+
+      params = %{"filter" => filter("zhh-ag-01") <> ~s/ && $.state == "inProgress"/}
+      assert {:ok, [_]} = WorkOrder.list(params)
+    end
+
+    test "an id not of the form WO-<hostname> is not found" do
+      for id <- ["zhh-ag-01", "WO-", "WO-a b"] do
+        assert {:error, :not_found, "work order " <> _} =
+                 WorkOrder.complete(id, %{"state" => "completed"})
+      end
+    end
+
+    test "only completed is supported" do
+      for body <- [%{}, %{"state" => "cancelled"}, %{"state" => nil}] do
+        assert {:error, :bad_request, "only state completed is supported"} =
+                 WorkOrder.complete("WO-zhh-ag-01", body)
+      end
+    end
+
+    test "a completed work order conflicts" do
+      assert {:error, :conflict, "work order is completed, expected inProgress"} =
+               WorkOrder.complete("WO-ipd-done-01", %{"state" => "completed"})
+    end
+  end
 end

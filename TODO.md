@@ -1,18 +1,22 @@
 # Karakuri — TODO
 
-Last reviewed against `design-fano-like` @ `e02919d` (plus the multi-API platform changes) on 2026-12-05. Concept lives in [KARAKURI.md](KARAKURI.md). Done and fixed items are removed; git history and the `.project` outcomes have them.
+Last reviewed against `design-fano-like` @ `95c99f9` (plus the ZTD demo changes) on 2026-12-05. Concept lives in [KARAKURI.md](KARAKURI.md). Done and fixed items are removed; git history and the `.project` outcomes have them.
 
 ## Decided
 
+- **2026-12-05 — The mock APIs are stateless** (except OMA's running measurements). The IPlan PATCH answers with the completed work order but stores nothing; a WLA ZTD start can be repeated. Failure cases come from the hostname: `-early-`, `-late-`, `-done-`, `-ztdfail-` (KARAKURI.md › Designer).
+- **2026-12-05 — M1: a guard that fails on the sample fails the design.** The submit gate stays strict; the New form's hint and `#failed-check` on a failed session explain it.
+- **2026-12-05 — The prompt no longer asks that every step's output be used** (Z2). Guards and steps that act on another system (`date_window@1`, `wla_ztd_start@1`, `iplan_complete_work_order@1`) are there for their effect. "Fewest steps that do the job" stays.
+- **2026-12-05 — Demo 3 needs no Netcracker:** the ZTD start goes to WLA, which is synchronous. The ESN is a literal in the definition (any value works for the PoC).
 - **2026-12-05 — APIs are named in config** (`config :karakuri, :apis`, `:callbacks`); `http@1` takes `api` + `path`, the domain tools call their API by name, and the compiler refuses a literal url to a configured host. Definitions and API references never carry a host or a secret (KARAKURI.md › Workflow definition).
 - **2026-12-05 — Callbacks use `callback_url@1`** (key + URL); `uuid@1` stays for other ids.
 - **2026-12-05 — Only `inProgress` work orders are of interest.** `iplan_work_order@1` filters on `$.state == "inProgress"` and returns the requested dates.
 - **2026-12-05 — A condition is a guard tool** that fails the step when it doesn't hold. `date_window@1` passes when now is between `requestedStartDate` and `requestedCompletionDate`, both limits included.
-- **2026-12-05 — The work order update is a PATCH to `state: "completed"`** (next step).
+- **2026-12-05 — The work order update is a PATCH to `state: "completed"`** (`iplan_complete_work_order@1`).
 - **2026-12-05 — Check reports are compact:** output fields over 1500 bytes of JSON reach the agent as a summary; the execution keeps the full values.
 - **2026-12-05 — A dry run compiles against the agent's catalog** (`Prompt.catalog/0`); hand-built workflows against the full one.
 - **2026-12-05 — Prompt caching is on** for the agent (`anthropic_prompt_cache: true`).
-- **2026-12-05 — `--generic-only` hides only `attenuation_composite@1`.** The IPlan tools are the only documented way to the IPlan API.
+- **2026-12-05 — `--generic-only` hides only `attenuation_composite@1`.** The IPlan tools are the only documented way to find a work order. `wla_ztd_start@1` and `iplan_complete_work_order@1` stay visible too: each is one call, and an executor test covers the generic `http@1` form of both.
 - **2026-12-04 — The second demo is the optical level measurement** against the mock OMA Attenuation API (KARAKURI.md › Demo).
 - **2026-12-04 — Dry runs are real.** A check calls the (mock) API for real; nothing is stubbed. Tools declare `deterministic?` and `side_effects?`; the prompt and the review page show them, nothing else acts on them yet.
 - **2026-12-04 — A literal list starting with `"args"`/`"ref"` is always a ref**, for every param type. The prompt forbids such literals instead of the compiler rejecting tools.
@@ -41,11 +45,7 @@ Last reviewed against `design-fano-like` @ `e02919d` (plus the multi-API platfor
 
 ## Next — in order
 
-1. **Step 8: Netcracker, the PATCH and demo 3.** Facts from the user (2026-12-05):
-   - **WLA mock (ZTD predeployment):** WLA is its own API (`api: "wla"` in `:apis`, base URL from `WLA_BASE_URL` in the real system). Sync call, no callback:
-     `POST /cip-routes/provisioning/ztd/<hostname>/start` with JSON body `{"sourceSystem": "access-pfm", "resourceItems": [{"resourceSerialNumber": "<esn>"}]}` and `Content-Type: application/json`. For the PoC the ESN can be any value.
-   - **IPlan `PATCH /workOrder/{id}`** with `{"state": "completed"}`; only `inProgress` work orders matter.
-   - **Demo 3:** hostname → IPlan work order → `date_window@1` → WLA ZTD start → measure the work order's port → PATCH completed.
+1. ~~**Step 8: WLA ZTD mock, IPlan completion and demo 3.**~~ Done 2026-12-05 (`.project/2026-12-05-ztd-demo-outcome.md`).
 
 ## Bugs
 
@@ -76,10 +76,19 @@ From the two real-model runs of demo 2 on 2026-12-04 (`.project/2026-12-04-oma-d
 
 From the three real-model runs of the IPlan requirement on 2026-12-05 (`.project/2026-12-05-multi-api-platform-outcome.md`).
 
-- **M1. A guard that fails on the sample ends the session as failed.** With `ipd-late-olt-fh-01` the agent's first check halted at `date_window@1`, exactly as it should. Submit needs a passing check, and the requirement isn't impossible, so the agent explained it in text and ended; the session is `failed` ("agent ended without submitting"). Options: let a dry run that halts at a guard (a catalog flag `guard?: true`) count as passing for the gate, shown as such on review; or ask for a second sample that passes the guard. Decide before demo 3, whose samples will hit guards.
+- **M1. Decided 2026-12-05: strict gate, explained in the UI** (see Decided). Was: a guard that fails on the sample ends the session as failed. With `ipd-late-olt-fh-01` the agent's first check halted at `date_window@1`, exactly as it should. Submit needs a passing check, and the requirement isn't impossible, so the agent explained it in text and ended; the session is `failed` ("agent ended without submitting"). Options: let a dry run that halts at a guard (a catalog flag `guard?: true`) count as passing for the gate, shown as such on review; or ask for a second sample that passes the guard. Decide before demo 3, whose samples will hit guards.
 - **M2. The generic-only run returned the raw details body** (`["ref", "results", "body"]`, a JSON string) instead of the parsed results or rx + status. Same family as O5.
 - **M3. The url guard covers `http@1` literals only.** A `template@1` literal that builds a full URL to a configured host, then fed into `url` as a ref, passes. Not seen in the runs: the prompt no longer shows hosts.
 - **M4. API references name APIs as written.** `priv/designer/apis/*.md` say `api: "oma"`; renaming a key in `:apis` needs the reference edited too. `prompt_test.exs` checks every configured name appears.
+
+### ZTD demo
+
+From the three real-model runs of demo 3 on 2026-12-05 (`.project/2026-12-05-ztd-demo-outcome.md`).
+
+- **Z1. The output is the completion state, not the measurement.** All three runs made `["ref", "complete", "state"]` (`"completed"`) the workflow's output; the measured levels show only in the step outputs. The requirement names no output, so it isn't wrong, but a run from `/workflows/<name>` then shows only "completed". Proposal: a prompt rule "when the requirement doesn't say what to return, return the data the steps produced, not a status". Same family as O5 and M2.
+- **Z3. The ESN is a literal.** Every saved demo 3 workflow carries `"ESN-POC-0001"`. Before a real WLA, the ESN needs a source: probably a characteristic of the work order's device, read with `tmf_reader@1` (a new property).
+- **Z4. `WLA_BASE_URL` isn't read.** `"wla"` in `:apis` follows `PORT` like the other mocks. For a real WLA, `runtime.exs` would take its base URL (and credentials) from the environment; the same holds for OMA and IPlan.
+- **Z5. Stateless mocks diverge from the real systems.** A real IPlan would refuse to complete a work order twice (409), and a real WLA a second start while one runs. The mocks only do that for `-done-` / `-ztdfail-` hostnames. Fine for demos; a test against a real system will see it.
 
 ### Executor
 

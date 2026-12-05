@@ -28,7 +28,7 @@ Two layers, with a hard line between them:
 | `Designer.Agent.Behaviour` | `start_agent/1`, `stop_agent/1`, `ask_stream/3`, `await/2`, `mocked?/0` — what `AgentTask` needs from an agent. |
 | `Designer.Agent.MockAgent` | Scripted agent; calls the real Actions. See below. |
 | `Designer.Actions.*` | `CheckWorkflow`, `SubmitWorkflow`, `ReportImpossible`: one `Jido.Action` each, a few lines — unpack, call `Designer`, return its map. |
-| `KarakuriWeb.DesignerLive.New` / `.Show` | `/designer` form; `/designer/:session_id` live timeline, review, Save. |
+| `KarakuriWeb.DesignerLive.New` / `.Show` | `/designer` form (`#sample-hint`: the sample must pass the workflow's checks); `/designer/:session_id` live timeline, review, Save, and on a failed session the last check's failing step (`#failed-check`). |
 | `DesignerLive.Timeline` / `.Components` | Events + attempts → timeline entries with stable ids; attempt, reasoning, dry-run-notes components. `Show` reuses `WorkflowLive.Components.workflow_steps` for the dry run. |
 | `mix karakuri.design` | One session from the shell, prints a report. |
 
@@ -83,7 +83,7 @@ A real-model run going wrong is first a finding, not a prompt edit: record it in
 
 **Decisions come from the session, never from events.** Events are narrative for the UI. Outcome, checks spent and the submitted workflow are read from the session.
 
-**The gate is code.** Don't add a path that sets `:completed` without a passing `run/2` of the submitted spec on `session.sample`, and don't let the model supply the sample.
+**The gate is code.** Don't add a path that sets `:completed` without a passing `run/2` of the submitted spec on `session.sample`, and don't let the model supply the sample. That includes a guard (`date_window@1`) failing on the sample: the steps after it were never tried, so the design fails, and the UI says why (decided 2026-12-05, M1). Don't loosen the gate for it.
 
 **Budget is ours.** Check budget lives in `Session`; Jido's `max_iterations` is only a backstop. A passing submit is free; every other dry run costs a check.
 
@@ -99,7 +99,7 @@ A real-model run going wrong is first a finding, not a prompt edit: record it in
 
 Selected by `config :karakuri, :designer_agent_module`: always in test, in dev when `MOCK_AGENT` is set (`config/runtime.exs`). It calls the real Actions with the real `tool_context`, so budget, dry runs, Registry updates and broadcasts all happen; only the model is fake. Its event stream is lazy, so tool calls interleave with consumption like the real agent's, and it emits the same event kinds — including the ones `AgentTask` drops.
 
-Scenario by requirement text: `"wait"` (blocks until `:go` is sent to the agent task — `DesignerHelpers.release_agent/2`), then `"impossible"`, `"give up"` (one invalid check, no submit), `"optical"` (demo 2, calls the mock OMA API), otherwise invalid check → passing check → submit. A new scenario is a new `cond` branch in `script/1` plus a line in the moduledoc. `test/support/fake_agent.ex` is a non-mocked agent with a real process, for testing agent stop/kill.
+Scenario by requirement text: `"wait"` (blocks until `:go` is sent to the agent task — `DesignerHelpers.release_agent/2`), then `"impossible"`, `"give up"` (one invalid check, no submit), `"ZTD"` (demo 3: IPlan → date guard → WLA → measurement → completion; with a `-late-` hostname as sample the check fails at `within_dates` and the submit is refused), `"optical"` (demo 2, calls the mock OMA API), otherwise invalid check → passing check → submit. A new scenario is a new `cond` branch in `script/1` plus a line in the moduledoc. `test/support/fake_agent.ex` is a non-mocked agent with a real process, for testing agent stop/kill.
 
 ## Running a design from the shell
 
@@ -117,7 +117,7 @@ It serves the endpoint itself (OMA callbacks must reach this VM), so stop `mix p
 - **Own Registry per test** where possible: `start_supervised!({Registry, name: nil})`, pass it to every `Designer` function, `async: true`. LiveView tests use the application's Registry and Server (`async: false`): `Registry.clear()` and `Server.reset()` in setup; seed finished sessions with `DesignerHelpers.seed_session/2` / `completed_session/3`.
 - **Don't miss events:** start with a `"wait: "` requirement, subscribe to `Designer.topic(id)`, then `DesignerHelpers.release_agent/2`. Wait with `assert_receive {:design_ended, ^id, status}`; for the stream's end, `{:design_event, ^id, %{kind: :request_completed}}`. In a LiveView test, `_ = :sys.get_state(Registry)` after that before rendering.
 - **Test `run/2` and `Report` with fixtures** — no Registry, no agent, no network.
-- **Tests that hit the OMA mock** (`"optical"`, `http@1`) run `async: false` with `Req.Test.set_req_test_to_shared()` and stub `Karakuri.Executor.Tool.Http` and `Karakuri.Api.OpticalLevelMeasurements` to `KarakuriWeb.Endpoint` (see `optical_demo_test.exs`). Use a unique device name per test: the mock refuses (HTTP 400) a second measurement of the same device and port while one is running.
+- **Tests that hit the mock APIs** (`"optical"`, `"ZTD"`, `http@1`) run `async: false` with `Req.Test.set_req_test_to_shared()` and stub `Karakuri.Executor.Tool.Http` and `Karakuri.Api.OpticalLevelMeasurements` to `KarakuriWeb.Endpoint` (see `optical_demo_test.exs`, and the demo 3 tests in `designer_live_test.exs`). Use a unique device name per test: the mock refuses (HTTP 400) a second measurement of the same device and port while one is running.
 - **Prompt changes:** `prompt_test.exs` asserts on what the agent sees (visible/hidden tools, flags, API reference without hosts or credentials, the prompt cache option surviving the transformer). Tests that change app config are `async: false` and restore it in `on_exit`.
 - **Assert on statuses and tags, not prose.** Refusal reasons and Report errors are text for the model and will change.
 - Never call the real model from `mix test`.
